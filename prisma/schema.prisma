@@ -181,6 +181,15 @@ model Asset {
   network_device NetworkDevice?
   printer        Printer?
 
+  // Rastreabilidade de Clonagem (sem dependência de histórico)
+  cloned_from_id   String?
+  cloned_from_code String?
+  cloned_by_id     String?
+  cloned_by_name   String?
+  cloned_at        DateTime?
+  cloned_from      Asset?   @relation("AssetClones", fields: [cloned_from_id], references: [id], onDelete: SetNull)
+  clones           Asset[]  @relation("AssetClones")
+
   created_at DateTime  @default(now())
   updated_at DateTime  @updatedAt
   Ticket     Ticket[]
@@ -201,6 +210,7 @@ model Asset {
   @@index([status])
   @@index([type])
   @@index([created_at])
+  @@index([cloned_from_id])
   @@map("assets")
 }
 
@@ -344,6 +354,15 @@ model Ticket {
   comments TicketComment[]
   items    TicketItem[]
 
+  // Rastreabilidade de Clonagem (sem dependência de histórico)
+  cloned_from_id   String?
+  cloned_from_code String?
+  cloned_by_id     String?
+  cloned_by_name   String?
+  cloned_at        DateTime?
+  cloned_from      Ticket?  @relation("TicketClones", fields: [cloned_from_id], references: [id], onDelete: SetNull)
+  clones           Ticket[] @relation("TicketClones")
+
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
   resolved_at DateTime?
@@ -359,6 +378,7 @@ model Ticket {
   @@index([group_id])
   @@index([assigned_to_id])
   @@index([requester_id])
+  @@index([cloned_from_id])
   @@map("tickets")
 }
 

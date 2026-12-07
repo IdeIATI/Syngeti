@@ -1,6 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
-import { Server, Monitor, Printer, Network, ChevronLeft, ChevronRight, Boxes } from "lucide-react";
+import { redirect } from "next/navigation";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { resolveCurrentUser } from "@/lib/currentUser";
+import { canRead, canWrite, isAdminRole } from "@/lib/permissions";
+import { Server, Monitor, Printer, Network, ChevronLeft, ChevronRight, Boxes, Copy, CheckCircle2 } from "lucide-react";
 import RowActions from "../problems/RowActions";
 import CMDBFilters from "./CMDBFilters";
 
@@ -9,15 +14,29 @@ export const dynamic = "force-dynamic";
 export default async function CMDBPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; type?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; type?: string; page?: string; created?: string; clonedFrom?: string }>;
 }) {
+  const session = await getServerSession(authOptions);
+  if (!session) redirect("/login");
+
+  const currentUser = await resolveCurrentUser(session);
+  const isAdmin = isAdminRole(currentUser?.role);
+  if (currentUser && !isAdmin && !canRead(currentUser.permissions, "cmdb")) {
+    redirect("/dashboard");
+  }
+  const canCreateAsset = !currentUser || isAdmin || canWrite(currentUser.permissions, "cmdb");
+
   const resolvedSearch = await searchParams;
   const page = Number(resolvedSearch.page) || 1;
   const take = 10;
   const skip = (page - 1) * take;
 
   const where: any = {};
-  
+
+  if (!isAdmin && currentUser?.company_id) {
+    where.company_id = currentUser.company_id;
+  }
+
   if (resolvedSearch.q) {
     where.OR = [
       { name: { contains: resolvedSearch.q, mode: "insensitive" } },
@@ -83,14 +102,27 @@ export default async function CMDBPage({
             <Boxes className="w-4 h-4 text-primary" />
             Estoque de Peças
           </Link>
-          <Link 
-            href="/cmdb/new" 
-            className="bg-primary text-primary-foreground px-5 py-2.5 rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors shadow-sm"
-          >
-            + Cadastrar Ativo
-          </Link>
+          {canCreateAsset && (
+            <Link 
+              href="/cmdb/new" 
+              className="bg-primary text-primary-foreground px-5 py-2.5 rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors shadow-sm"
+            >
+              + Cadastrar Ativo
+            </Link>
+          )}
         </div>
       </div>
+
+      {resolvedSearch.created && (
+        <div className="bg-success/10 border border-success/30 text-success px-4 py-3 rounded-xl text-sm font-semibold flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>
+            {resolvedSearch.clonedFrom
+              ? `Novo equipamento "${resolvedSearch.created}" cadastrado com sucesso a partir de "${resolvedSearch.clonedFrom}".`
+              : `Equipamento "${resolvedSearch.created}" cadastrado com sucesso.`}
+          </span>
+        </div>
+      )}
 
       <CMDBFilters />
       
@@ -131,9 +163,17 @@ export default async function CMDBPage({
                       </span>
                     </td>
                     <td className="px-6 py-4 text-sm">
-                      <Link href={`/cmdb/${asset.id}`} className="font-semibold text-primary hover:underline">
-                        {asset.name}
-                      </Link>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Link href={`/cmdb/${asset.id}`} className="font-semibold text-primary hover:underline">
+                          {asset.name}
+                        </Link>
+                        {asset.cloned_from_code && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary bg-primary-soft border border-primary/25 px-1.5 py-0.5 rounded">
+                            <Copy className="w-2.5 h-2.5" />
+                            Clonado de {asset.cloned_from_code}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-muted-foreground mt-0.5">
                         {asset.manufacturer} {asset.model} {asset.serial_number ? `(S/N: ${asset.serial_number})` : ''}
                       </div>
@@ -152,7 +192,12 @@ export default async function CMDBPage({
                       {asset.user?.name || asset.department?.name || "Não atribuído"}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right">
-                      <RowActions id={asset.id} route="assets" />
+                      <RowActions
+                        id={asset.id}
+                        route="assets"
+                        cloneHref={canCreateAsset ? `/cmdb/new?cloneFrom=${asset.id}` : undefined}
+                        cloneTitle="Clonar equipamento"
+                      />
                     </td>
                   </tr>
                 ))

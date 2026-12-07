@@ -3,12 +3,23 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { resolveCurrentUser } from "@/lib/currentUser";
+import { canRead, isAdminRole } from "@/lib/permissions";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await getServerSession(authOptions);
     if (!session) {
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
+    }
+
+    const user = await resolveCurrentUser(session);
+    if (!user) {
+      return NextResponse.json({ error: "Usuário inválido" }, { status: 401 });
+    }
+
+    const isAdmin = isAdminRole(user.role);
+    if (!isAdmin && !canRead(user.permissions, "service_desk")) {
+      return NextResponse.json({ error: "Sem permissão para visualizar chamados" }, { status: 403 });
     }
 
     const resolvedParams = await params;
@@ -24,6 +35,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           }
         },
         department: true,
+        cloned_from: {
+          select: { id: true, code: true, title: true }
+        },
         items: {
           include: {
             asset: true,
@@ -45,6 +59,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     if (!ticket) {
       return NextResponse.json({ error: "Chamado não encontrado" }, { status: 404 });
+    }
+
+    if (!isAdmin && ticket.company_id !== user.company_id) {
+      return NextResponse.json({ error: "Acesso negado a chamado de outra empresa." }, { status: 403 });
     }
 
     return NextResponse.json(ticket);

@@ -7,17 +7,27 @@ import { resolveCurrentUser } from "@/lib/currentUser";
 import { getUnifiedRequesters } from "@/lib/requesters";
 import { getUnifiedCatalogItems } from "@/lib/itemCatalog";
 import Link from "next/link";
-import { ArrowLeft, HeadphonesIcon } from "lucide-react";
+import { ArrowLeft, HeadphonesIcon, Copy } from "lucide-react";
+import { canWrite, isAdminRole } from "@/lib/permissions";
 
-export default async function NewTicketPage() {
+export const dynamic = "force-dynamic";
+
+export default async function NewTicketPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ cloneFrom?: string }>;
+}) {
   const session = await getServerSession(authOptions);
   
   if (!session) {
     redirect("/login");
   }
 
+  const resolvedSearch = await searchParams;
+  const cloneFromId = resolvedSearch?.cloneFrom?.trim() || "";
+
   // Executa todas as buscas em paralelo usando Promise.all (reduz latência de abertura em ~68%)
-  const [currentUser, initialCategories, assets, departments, users, requesters, catalogItems] = await Promise.all([
+  const [currentUser, initialCategories, assets, departments, users, requesters, catalogItems, sourceTicket] = await Promise.all([
     resolveCurrentUser(session),
     prisma.ticketCategory.findMany({
       orderBy: { name: "asc" },
@@ -53,7 +63,59 @@ export default async function NewTicketPage() {
     }),
     getUnifiedRequesters().catch(() => []),
     getUnifiedCatalogItems().catch(() => []),
+    cloneFromId
+      ? prisma.ticket.findUnique({
+          where: { id: cloneFromId },
+          select: {
+            id: true,
+            code: true,
+            title: true,
+            description: true,
+            type: true,
+            urgency: true,
+            impact: true,
+            priority: true,
+            category_id: true,
+            group_id: true,
+            asset_id: true,
+            company_id: true,
+            items: {
+              select: {
+                description: true,
+                quantity: true,
+                unit: true,
+                category: true,
+                notes: true,
+              },
+              orderBy: { created_at: "asc" },
+            },
+          },
+        })
+      : Promise.resolve(null),
   ]);
+
+  const isAdmin = isAdminRole(currentUser?.role);
+  if (currentUser && !isAdmin && !canWrite(currentUser.permissions, "service_desk")) {
+    redirect("/service-desk");
+  }
+
+  const validCloneSource =
+    sourceTicket && (isAdmin || sourceTicket.company_id === currentUser?.company_id)
+      ? {
+          id: sourceTicket.id,
+          code: sourceTicket.code,
+          title: sourceTicket.title,
+          description: sourceTicket.description,
+          type: sourceTicket.type,
+          urgency: sourceTicket.urgency,
+          impact: sourceTicket.impact,
+          priority: sourceTicket.priority,
+          category_id: sourceTicket.category_id,
+          group_id: sourceTicket.group_id,
+          asset_id: sourceTicket.asset_id,
+          items: sourceTicket.items,
+        }
+      : null;
 
   let categories = initialCategories;
   if (categories.length === 0) {
@@ -86,11 +148,21 @@ export default async function NewTicketPage() {
           </Link>
           <div>
             <div className="flex items-center gap-2">
-              <HeadphonesIcon className="w-5 h-5 text-primary" />
-              <h2 className="text-2xl font-bold text-foreground tracking-tight">Nova Abertura de Chamado</h2>
+              {validCloneSource ? (
+                <Copy className="w-5 h-5 text-primary" />
+              ) : (
+                <HeadphonesIcon className="w-5 h-5 text-primary" />
+              )}
+              <h2 className="text-2xl font-bold text-foreground tracking-tight">
+                {validCloneSource
+                  ? `Novo chamado a partir de #${validCloneSource.code}`
+                  : "Nova Abertura de Chamado"}
+              </h2>
             </div>
             <p className="text-sm text-muted-foreground mt-1">
-              Registre incidentes ou requisições técnicas com preenchimento assistido e cadastro manual flexível.
+              {validCloneSource
+                ? "Revise e edite os campos copiados antes de salvar o novo chamado independente."
+                : "Registre incidentes ou requisições técnicas com preenchimento assistido e cadastro manual flexível."}
             </p>
           </div>
         </div>
@@ -101,6 +173,7 @@ export default async function NewTicketPage() {
 
       {/* Main Ticket Form */}
       <TicketForm 
+        key={validCloneSource ? `clone-${validCloneSource.id}` : "new-ticket"}
         categories={categories} 
         assets={assets} 
         departments={departments}
@@ -108,6 +181,7 @@ export default async function NewTicketPage() {
         initialRequesters={requesters}
         initialCatalogItems={catalogItems}
         currentUserId={currentUser?.id || session.user?.id || ""}
+        cloneSource={validCloneSource}
       />
     </div>
   );

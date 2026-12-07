@@ -1,9 +1,19 @@
 "use client";
 import Link from "next/link";
-import { Eye, Trash2 } from "lucide-react";
+import { Eye, Trash2, Copy } from "lucide-react";
 import { useRouter } from "next/navigation";
 
-export default function RowActions({ id, route }: { id: string, route: string }) {
+export default function RowActions({
+  id,
+  route,
+  cloneHref,
+  cloneTitle,
+}: {
+  id: string;
+  route: string;
+  cloneHref?: string;
+  cloneTitle?: string;
+}) {
   const router = useRouter();
 
   const handleDelete = async () => {
@@ -24,6 +34,16 @@ export default function RowActions({ id, route }: { id: string, route: string })
 
   return (
     <div className="flex justify-end gap-2">
+      {cloneHref && (
+        <Link
+          href={cloneHref}
+          className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg transition-colors"
+          title={cloneTitle || "Clonar registro"}
+          aria-label={cloneTitle || "Clonar registro"}
+        >
+          <Copy className="w-4 h-4" />
+        </Link>
+      )}
       <Link 
         href={viewPath} 
         className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg transition-colors"

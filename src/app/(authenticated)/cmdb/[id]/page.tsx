@@ -3,7 +3,9 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Monitor } from "lucide-react";
+import { ArrowLeft, Monitor, Copy } from "lucide-react";
+import { resolveCurrentUser } from "@/lib/currentUser";
+import { canRead, canWrite, isAdminRole } from "@/lib/permissions";
 import AssetForm from "../new/AssetForm";
 
 export const dynamic = "force-dynamic";
@@ -18,13 +20,17 @@ export default async function EditAssetPage({
 
   const { id } = await params;
 
-  const [asset, companies, locations, departments, users] = await Promise.all([
+  const [currentUser, asset, companies, locations, departments, users] = await Promise.all([
+    resolveCurrentUser(session),
     prisma.asset.findUnique({
       where: { id },
       include: {
         computer: true,
         network_device: true,
         printer: true,
+        cloned_from: {
+          select: { id: true, name: true, internal_id: true, asset_tag: true },
+        },
       },
     }),
     prisma.company.findMany({
@@ -38,11 +44,23 @@ export default async function EditAssetPage({
 
   if (!asset) notFound();
 
-  const formattedCompanies = companies.map((c) => ({
-    id: c.id,
-    name: c.trade_name || c.corporate_name,
-    corporate_name: c.corporate_name,
-  }));
+  const isAdmin = isAdminRole(currentUser?.role);
+  if (currentUser && !isAdmin && !canRead(currentUser.permissions, "cmdb")) {
+    redirect("/dashboard");
+  }
+  if (!isAdmin && currentUser?.company_id && asset.company_id !== currentUser.company_id) {
+    redirect("/cmdb");
+  }
+
+  const canCreateOrEdit = !currentUser || isAdmin || canWrite(currentUser.permissions, "cmdb");
+
+  const formattedCompanies = companies
+    .filter((c) => isAdmin || !currentUser?.company_id || c.id === currentUser.company_id)
+    .map((c) => ({
+      id: c.id,
+      name: c.trade_name || c.corporate_name,
+      corporate_name: c.corporate_name,
+    }));
 
   return (
     <div className="flex flex-col gap-6 max-w-4xl mx-auto w-full">
@@ -55,23 +73,50 @@ export default async function EditAssetPage({
             <ArrowLeft className="w-3.5 h-3.5" />
             Voltar para o Inventário (CMDB)
           </Link>
-          <h2 className="text-2xl font-bold text-foreground">
-            {asset.name} <span className="text-sm font-mono text-primary ml-1">({asset.asset_tag || asset.internal_id})</span>
-          </h2>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h2 className="text-2xl font-bold text-foreground">
+              {asset.name}{" "}
+              <span className="text-sm font-mono text-primary ml-1">
+                ({asset.asset_tag || asset.internal_id})
+              </span>
+            </h2>
+            {asset.cloned_from_code && (
+              <Link
+                href={asset.cloned_from_id ? `/cmdb/${asset.cloned_from_id}` : "#"}
+                className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-md bg-primary-soft text-primary border border-primary/25 hover:opacity-90 transition-opacity"
+                title={asset.cloned_by_name ? `Clonado por ${asset.cloned_by_name}` : "Equipamento clonado"}
+              >
+                <Copy className="w-3 h-3" />
+                <span>Clonado de #{asset.cloned_from_code}</span>
+              </Link>
+            )}
+          </div>
           <p className="text-sm text-muted-foreground mt-1">
             Visualize e atualize as informações técnicas e patrimoniais do equipamento.
           </p>
         </div>
 
-        {asset.type === "COMPUTER" && (
-          <Link
-            href="/pc-access"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors shrink-0"
-          >
-            <Monitor className="w-4 h-4" />
-            Acessos & Senhas do PC
-          </Link>
-        )}
+        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+          {canCreateOrEdit && (
+            <Link
+              href={`/cmdb/new?cloneFrom=${asset.id}`}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-surface-2 text-foreground border border-border hover:border-primary/40 hover:text-primary transition-colors"
+              title="Clonar especificações deste equipamento para um novo cadastro"
+            >
+              <Copy className="w-4 h-4" />
+              Clonar equipamento
+            </Link>
+          )}
+          {asset.type === "COMPUTER" && (
+            <Link
+              href="/pc-access"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors"
+            >
+              <Monitor className="w-4 h-4" />
+              Acessos & Senhas do PC
+            </Link>
+          )}
+        </div>
       </div>
 
       <AssetForm

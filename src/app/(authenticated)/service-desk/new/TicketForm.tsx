@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { 
   Plus, Trash2, UserPlus, FolderPlus, Laptop, 
   HelpCircle, CheckCircle2, AlertTriangle, Layers, 
   FileText, ShieldAlert, Cpu, Network, KeyRound, Printer, Box,
-  ArrowLeft, UserCheck, X
+  ArrowLeft, UserCheck, X, Copy, Paperclip
 } from "lucide-react";
 import SmartSelect, { SmartSelectOption } from "@/components/SmartSelect";
 
@@ -54,6 +54,57 @@ interface RequestedItem {
   details: string;
 }
 
+export interface TicketCloneSource {
+  id: string;
+  code: string;
+  title?: string;
+  description?: string;
+  type?: string;
+  urgency?: string;
+  impact?: string;
+  priority?: string;
+  category_id?: string | null;
+  group_id?: string | null;
+  asset_id?: string | null;
+  items?: Array<{
+    description?: string;
+    quantity?: number;
+    unit?: string | null;
+    category?: string | null;
+    notes?: string | null;
+  }>;
+}
+
+function parseCloneDescription(raw?: string) {
+  if (!raw) return { cleanDescription: "", attachments: [] as string[] };
+  // Remove bloco gerado automaticamente de itens para evitar duplicação ao editar/salvar
+  const withoutItems = raw
+    .replace(/\n*--- ITENS \/ RECURSOS SOLICITADOS ---[\s\S]*$/m, "")
+    .replace(/\n*--- ANEXOS SELECIONADOS \([^)]+\) ---[\s\S]*$/m, "");
+
+  const attachmentRegex = /(?:^|\s)((?:https?:\/\/\S+|\/(?:api\/)?uploads?\/\S+)|\[[^\]]+\]\([^)]+\))/gi;
+  const foundAttachments: string[] = [];
+  const cleanedLines: string[] = [];
+
+  for (const line of withoutItems.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (
+      trimmed &&
+      (/(?:^|\s)\/(?:api\/)?uploads?\/\S+/i.test(trimmed) ||
+        /\.(?:pdf|png|jpg|jpeg|webp|docx?|xlsx?|csv|txt|zip)(?:\s|$|\))/i.test(trimmed))
+    ) {
+      foundAttachments.push(trimmed);
+    } else {
+      cleanedLines.push(line);
+    }
+  }
+
+  return {
+    cleanDescription: cleanedLines.join("\n").trim(),
+    attachments: Array.from(new Set(foundAttachments)),
+  };
+}
+
 export default function TicketForm({
   categories: initialCategories,
   assets: initialAssets,
@@ -62,6 +113,7 @@ export default function TicketForm({
   initialRequesters,
   initialCatalogItems,
   currentUserId,
+  cloneSource = null,
   onClose,
   onSuccess,
   isModal = false,
@@ -73,12 +125,16 @@ export default function TicketForm({
   initialRequesters?: any[];
   initialCatalogItems?: any[];
   currentUserId: string;
+  cloneSource?: TicketCloneSource | null;
   onClose?: () => void;
   onSuccess?: (ticket: any) => void;
   isModal?: boolean;
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+
+  const parsedClone = cloneSource ? parseCloneDescription(cloneSource.description) : null;
+  const skipPriorityRecalcRef = useRef<boolean>(!!cloneSource);
 
   // Dynamic Lists (allow live additions)
   const [categoriesList, setCategoriesList] = useState<CategoryItem[]>(initialCategories);
@@ -97,27 +153,53 @@ export default function TicketForm({
   });
   const [catalogItems, setCatalogItems] = useState<Array<{ id: string; name: string; category?: string; unit?: string }>>(initialCatalogItems || []);
 
-  // Form State
+  // Form State (pré-preenchido quando cloneSource existir, mantendo status Aberto e solicitante atual)
   const [activeTab, setActiveTab] = useState<"details" | "items">("details");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [type, setType] = useState<"INCIDENT" | "REQUEST">("INCIDENT");
-  const [urgency, setUrgency] = useState<"LOW" | "MEDIUM" | "HIGH" | "CRITICAL">("MEDIUM");
-  const [impact, setImpact] = useState<"LOW" | "MEDIUM" | "HIGH" | "CRITICAL">("MEDIUM");
-  const [priority, setPriority] = useState<"LOW" | "MEDIUM" | "HIGH" | "CRITICAL">("MEDIUM");
+  const [title, setTitle] = useState(cloneSource?.title || "");
+  const [description, setDescription] = useState(parsedClone?.cleanDescription || "");
+  const [type, setType] = useState<"INCIDENT" | "REQUEST">(
+    cloneSource?.type === "REQUEST" ? "REQUEST" : "INCIDENT"
+  );
+  const [urgency, setUrgency] = useState<"LOW" | "MEDIUM" | "HIGH" | "CRITICAL">(
+    (cloneSource?.urgency as any) || "MEDIUM"
+  );
+  const [impact, setImpact] = useState<"LOW" | "MEDIUM" | "HIGH" | "CRITICAL">(
+    (cloneSource?.impact as any) || "MEDIUM"
+  );
+  const [priority, setPriority] = useState<"LOW" | "MEDIUM" | "HIGH" | "CRITICAL">(
+    (cloneSource?.priority as any) || "MEDIUM"
+  );
   const [requesterId, setRequesterId] = useState(currentUserId || (initialUsers[0]?.id || ""));
   const [requesterName, setRequesterName] = useState(initialUsers.find(u => u.id === currentUserId)?.name || initialUsers[0]?.name || "");
-  const [categoryId, setCategoryId] = useState(initialCategories[0]?.id || "");
-  const [assetId, setAssetId] = useState("");
+  const [categoryId, setCategoryId] = useState(
+    cloneSource ? (cloneSource.category_id || "") : (initialCategories[0]?.id || "")
+  );
+  const [assetId, setAssetId] = useState(cloneSource?.asset_id || "");
   const [customAssetNote, setCustomAssetNote] = useState("");
-  const [groupId, setGroupId] = useState(initialDepartments[0]?.id || "");
+  const [groupId, setGroupId] = useState(
+    cloneSource ? (cloneSource.group_id || "") : (initialDepartments[0]?.id || "")
+  );
 
-  // Responsible State (Registered Technician OR Manual Name)
+  // Anexos do original só são copiados se selecionados explicitamente pelo usuário
+  const availableSourceAttachments = parsedClone?.attachments || [];
+  const [selectedAttachments, setSelectedAttachments] = useState<string[]>([]);
+
+  // Responsible State (em clonagem inicia sem técnico atribuído para nova triagem, editável)
   const [assignedToId, setAssignedToId] = useState("");
   const [assignedToName, setAssignedToName] = useState("");
 
-  // Dynamic Requested Items List (manual item addition)
-  const [requestedItems, setRequestedItems] = useState<RequestedItem[]>([]);
+  // Dynamic Requested Items List (copia somente especificações de itens sem estado concluído)
+  const [requestedItems, setRequestedItems] = useState<RequestedItem[]>(() => {
+    if (!cloneSource?.items || cloneSource.items.length === 0) return [];
+    return cloneSource.items.map((it, idx) => ({
+      id: `clone-${Date.now()}-${idx}`,
+      name: it.description || "",
+      quantity: Math.max(1, Number(it.quantity) || 1),
+      unit: it.unit || "UN",
+      category: it.category || "Hardware / Periférico",
+      details: it.notes || "",
+    }));
+  });
 
   // Carrega lista unificada de solicitantes e catálogo de itens apenas se não vieram pré-carregados pelo SSR
   useEffect(() => {
@@ -186,6 +268,10 @@ export default function TicketForm({
 
   // Calculate priority based on ITIL standard Matrix (Urgency x Impact)
   useEffect(() => {
+    if (skipPriorityRecalcRef.current) {
+      skipPriorityRecalcRef.current = false;
+      return;
+    }
     if (urgency === "CRITICAL" || impact === "CRITICAL") {
       setPriority("CRITICAL");
     } else if (urgency === "HIGH" && impact === "HIGH") {
@@ -509,6 +595,7 @@ export default function TicketForm({
         urgency,
         impact,
         priority,
+        status: "NEW",
         requester_id: requesterId,
         requester_name: requesterName?.trim() || null,
         assigned_to_id: targetAssignedToId,
@@ -516,6 +603,9 @@ export default function TicketForm({
         category_id: categoryId || null,
         asset_id: assetId || null,
         group_id: groupId || null,
+        cloned_from_id: cloneSource?.id || null,
+        cloned_from_code: cloneSource?.code || null,
+        selected_attachments: cloneSource ? selectedAttachments : [],
         items: requestedItems.filter(i => i.name.trim() !== "").map(i => ({
           description: i.name.trim(),
           quantity: i.quantity,
@@ -551,6 +641,28 @@ export default function TicketForm({
 
   return (
     <div className={`flex flex-col ${isModal ? "h-full" : "space-y-6"}`}>
+      {/* Banner de Clonagem quando originado de outro chamado */}
+      {cloneSource && (
+        <div className="bg-primary-soft/60 border-b border-primary/25 px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              <Copy className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-xs sm:text-sm font-bold text-foreground">
+                Novo chamado a partir de #{cloneSource.code}
+              </p>
+              <p className="text-[11px] text-text-secondary">
+                Campos reutilizáveis pré-preenchidos para edição. Status inicial será <strong>Aberto (Novo)</strong> com solicitante e data atuais — mensagens e históricos do original não foram copiados.
+              </p>
+            </div>
+          </div>
+          <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-md bg-surface-1 border border-border text-primary shrink-0 self-start sm:self-center">
+            Origem: #{cloneSource.code}
+          </span>
+        </div>
+      )}
+
       {/* Top Bar: Modelos Rápidos Compactos + Abas Leves */}
       <div className="bg-surface border-b border-border px-5 py-3 flex flex-col gap-3 shrink-0">
         {/* Modelos Rápidos em Linha Horizontal Enxuta */}
@@ -728,6 +840,46 @@ export default function TicketForm({
                     className="w-full rounded-xl border border-border bg-surface-elevated p-3.5 text-foreground text-sm focus:ring-2 focus:ring-primary focus:border-primary transition-all resize-y leading-relaxed placeholder:text-muted-foreground/60"
                   />
                 </div>
+
+                {/* Seleção explícita de anexos (somente em modo clonagem, se houver referências no original) */}
+                {cloneSource && availableSourceAttachments.length > 0 && (
+                  <div className="bg-surface p-4 rounded-2xl border border-border shadow-2xs space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <Paperclip className="w-3.5 h-3.5 text-primary" />
+                        Anexos do Chamado #{cloneSource.code}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        Opcional: marque apenas os que deseja copiar
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {availableSourceAttachments.map((att, idx) => {
+                        const checked = selectedAttachments.includes(att);
+                        return (
+                          <label
+                            key={idx}
+                            className="flex items-center gap-2.5 p-2 rounded-lg bg-surface-2/60 border border-border text-xs cursor-pointer hover:border-primary/40 transition-colors"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedAttachments((prev) => [...prev, att]);
+                                } else {
+                                  setSelectedAttachments((prev) => prev.filter((item) => item !== att));
+                                }
+                              }}
+                              className="rounded border-border text-primary focus:ring-primary"
+                            />
+                            <span className="truncate font-mono text-[11px] text-foreground">{att}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Ativo / Equipamento CMDB */}
                 <div className="bg-surface p-4 sm:p-5 rounded-2xl border border-border shadow-2xs space-y-3">
@@ -1125,7 +1277,7 @@ export default function TicketForm({
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-border text-xs sm:text-sm font-bold text-muted-foreground hover:text-foreground hover:bg-surface-elevated transition-colors text-center flex items-center justify-center gap-2 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Sair do Chamado</span>
+            <span>{cloneSource ? "Cancelar" : "Sair do Chamado"}</span>
           </button>
 
           <button
@@ -1136,12 +1288,12 @@ export default function TicketForm({
             {loading ? (
               <>
                 <span className="w-4 h-4 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />
-                <span>Registrando Chamado...</span>
+                <span>{cloneSource ? "Salvando Novo Chamado..." : "Registrando Chamado..."}</span>
               </>
             ) : (
               <>
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Confirmar e Abrir Chamado</span>
+                <span>{cloneSource ? "Salvar novo registro" : "Confirmar e Abrir Chamado"}</span>
               </>
             )}
           </button>

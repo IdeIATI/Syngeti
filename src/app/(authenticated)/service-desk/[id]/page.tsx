@@ -59,6 +59,13 @@ export default async function TicketViewPage({ params }: { params: Promise<{ id:
             name: true,
           }
         },
+        cloned_from: {
+          select: {
+            id: true,
+            code: true,
+            title: true,
+          }
+        },
         items: {
           include: {
             asset: true,

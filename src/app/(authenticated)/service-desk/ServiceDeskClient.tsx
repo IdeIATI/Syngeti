@@ -9,8 +9,10 @@ import {
   CheckCircle2, UserCheck, ArrowRight, Eye, RefreshCw,
   ShieldAlert, User, Sparkles, Layers, Check, Calendar,
   BarChart3, FileSpreadsheet, FileText, PieChart, TrendingUp, SlidersHorizontal,
-  CalendarDays, CalendarRange, RotateCcw, X, ChevronDown, ChevronUp
+  CalendarDays, CalendarRange, RotateCcw, X, ChevronDown, ChevronUp, Copy
 } from "lucide-react";
+import { canWrite, isAdminRole } from "@/lib/permissions";
+import type { TicketCloneSource } from "./new/TicketForm";
 import dynamic from "next/dynamic";
 const ServiceDeskExportModal = dynamic(() => import("@/components/ServiceDeskExportModal"), {
   ssr: false,
@@ -72,6 +74,9 @@ interface Ticket {
     internal_id: string;
     asset_tag?: string | null;
   } | null;
+  cloned_from_id?: string | null;
+  cloned_from_code?: string | null;
+  cloned_by_name?: string | null;
 }
 
 interface Category {
@@ -84,6 +89,8 @@ interface CurrentUser {
   name: string;
   email: string;
   role?: string;
+  company_id?: string;
+  permissions?: Record<string, any>;
 }
 
 const STATUS_CONFIG: Record<string, { label: string; badge: string; border: string }> = {
@@ -154,6 +161,11 @@ export default function ServiceDeskClient({
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [selectedTicketIdForModal, setSelectedTicketIdForModal] = useState<string | null>(null);
   const [selectedTicketInitialData, setSelectedTicketInitialData] = useState<any | null>(null);
+  const [cloneSourceTicket, setCloneSourceTicket] = useState<TicketCloneSource | null>(null);
+  const [cloneFeedback, setCloneFeedback] = useState<string | null>(null);
+
+  const canCreateTicket =
+    !currentUser || isAdminRole(currentUser.role) || canWrite(currentUser.permissions, "service_desk");
 
   const handleOpenTicketModal = (ticket: any, e?: React.MouseEvent) => {
     if (e) {
@@ -162,6 +174,56 @@ export default function ServiceDeskClient({
     }
     setSelectedTicketInitialData(ticket);
     setSelectedTicketIdForModal(ticket.id);
+  };
+
+  const handleCloneTicket = async (source: any, e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (!canCreateTicket) return;
+
+    setSelectedTicketIdForModal(null);
+    setSelectedTicketInitialData(null);
+    setActionLoadingId(source.id);
+
+    try {
+      const res = await fetch(`/api/tickets/${source.id}`, { cache: "no-store" });
+      const fullTicket = res.ok ? await res.json() : source;
+      setCloneSourceTicket({
+        id: fullTicket.id,
+        code: fullTicket.code,
+        title: fullTicket.title,
+        description: fullTicket.description,
+        type: fullTicket.type,
+        urgency: fullTicket.urgency,
+        impact: fullTicket.impact,
+        priority: fullTicket.priority,
+        category_id: fullTicket.category_id || fullTicket.category?.id || null,
+        group_id: fullTicket.group_id || fullTicket.department?.id || null,
+        asset_id: fullTicket.asset_id || fullTicket.asset?.id || null,
+        items: Array.isArray(fullTicket.items) ? fullTicket.items : [],
+      });
+      setIsNewTicketModalOpen(true);
+    } catch {
+      setCloneSourceTicket({
+        id: source.id,
+        code: source.code,
+        title: source.title,
+        description: source.description,
+        type: source.type,
+        urgency: source.urgency,
+        impact: source.impact,
+        priority: source.priority,
+        category_id: source.category?.id || null,
+        group_id: source.department?.id || null,
+        asset_id: source.asset?.id || null,
+        items: [],
+      });
+      setIsNewTicketModalOpen(true);
+    } finally {
+      setActionLoadingId(null);
+    }
   };
 
   // Controle do Redesign Clean & Compact
@@ -633,17 +695,34 @@ export default function ServiceDeskClient({
             <span>Exportar & Relatórios</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setIsNewTicketModalOpen(true)}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground px-3.5 py-1.5 rounded-xl text-xs font-bold hover:bg-primary-hover transition-colors shadow-xs shrink-0 cursor-pointer"
-            title="Abertura instantânea de novo chamado (0ms)"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>+ Abrir Chamado</span>
-          </button>
+          {canCreateTicket && (
+            <button
+              type="button"
+              onClick={() => {
+                setCloneSourceTicket(null);
+                setIsNewTicketModalOpen(true);
+              }}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground px-3.5 py-1.5 rounded-xl text-xs font-bold hover:bg-primary-hover transition-colors shadow-xs shrink-0 cursor-pointer"
+              title="Abertura instantânea de novo chamado (0ms)"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+ Abrir Chamado</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {cloneFeedback && (
+        <div className="bg-success/10 border border-success/30 text-success px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{cloneFeedback}</span>
+          </div>
+          <button type="button" onClick={() => setCloneFeedback(null)} className="p-0.5 hover:opacity-75">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 2. Faixa Horizontal de Indicadores Compactos (Single-Row Strip) */}
       <div className="bg-surface border border-border rounded-xl p-1 shadow-2xs overflow-x-auto custom-scrollbar">
@@ -1302,8 +1381,14 @@ export default function ServiceDeskClient({
                             {ticket.description}
                           </div>
                           {ticket.category && (
-                            <span className="inline-block mt-1 text-[10px] font-medium text-muted-foreground bg-surface-elevated border border-border/80 px-1.5 py-0.2 rounded">
+                            <span className="inline-block mt-1 text-[10px] font-medium text-muted-foreground bg-surface-elevated border border-border/80 px-1.5 py-0.2 rounded mr-1.5">
                               {ticket.category.name}
+                            </span>
+                          )}
+                          {ticket.cloned_from_code && (
+                            <span className="inline-flex items-center gap-1 mt-1 text-[10px] font-semibold text-primary bg-primary-soft border border-primary/25 px-1.5 py-0.2 rounded">
+                              <Copy className="w-2.5 h-2.5" />
+                              Clonado de #{ticket.cloned_from_code}
                             </span>
                           )}
                         </td>
@@ -1382,12 +1467,24 @@ export default function ServiceDeskClient({
                         {/* Actions */}
                         <td className="px-3.5 py-2.5 sm:py-3 whitespace-nowrap text-right">
                           <div className="flex items-center justify-end gap-1">
+                            {canCreateTicket && (
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === ticket.id}
+                                onClick={(e) => handleCloneTicket(ticket, e)}
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer disabled:opacity-50"
+                                title="Clonar chamado"
+                                aria-label={`Clonar chamado ${ticket.code}`}
+                              >
+                                <Copy className="w-4 h-4" />
+                              </button>
+                            )}
                             <Link
                               href={`/service-desk/${ticket.id}`}
                               onClick={(e) => handleOpenTicketModal(ticket, e)}
                               onMouseEnter={() => router.prefetch(`/service-desk/${ticket.id}`)}
                               onFocus={() => router.prefetch(`/service-desk/${ticket.id}`)}
-                              className="p-1 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
                               title="Visualizar chamado em modal instantâneo"
                             >
                               <Eye className="w-4 h-4" />
@@ -1438,9 +1535,22 @@ export default function ServiceDeskClient({
                             <span className="font-mono font-bold text-primary group-hover:underline">
                               {ticket.code}
                             </span>
-                            <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${priorityInfo.badge}`}>
-                              {priorityInfo.label}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {canCreateTicket && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleCloneTicket(ticket, e)}
+                                  className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                                  title="Clonar chamado"
+                                  aria-label={`Clonar chamado ${ticket.code}`}
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${priorityInfo.badge}`}>
+                                {priorityInfo.label}
+                              </span>
+                            </div>
                           </div>
                           <h4 className="text-xs font-bold text-foreground line-clamp-2 leading-snug">
                             {ticket.title}
@@ -1891,13 +2001,21 @@ export default function ServiceDeskClient({
         currentUserName={currentUser?.name || "Administrador"}
       />
 
-      {/* Modal Instantâneo de Abertura de Novo Chamado (0ms) */}
+      {/* Modal Instantâneo de Abertura / Clonagem de Chamado (0ms) */}
       <NewTicketModal
         isOpen={isNewTicketModalOpen}
-        onClose={() => setIsNewTicketModalOpen(false)}
-        onSuccess={(newTicket) => {
+        onClose={() => {
           setIsNewTicketModalOpen(false);
+          setCloneSourceTicket(null);
+        }}
+        onSuccess={(newTicket) => {
+          const wasCloneFrom = cloneSourceTicket?.code || newTicket?.cloned_from_code;
+          setIsNewTicketModalOpen(false);
+          setCloneSourceTicket(null);
           setTickets(prev => [newTicket, ...prev]);
+          if (wasCloneFrom) {
+            setCloneFeedback(`Novo chamado #${newTicket.code} criado com sucesso a partir de #${wasCloneFrom}.`);
+          }
           router.refresh();
         }}
         categories={categories}
@@ -1907,6 +2025,7 @@ export default function ServiceDeskClient({
         initialRequesters={initialRequesters}
         initialCatalogItems={initialCatalogItems}
         currentUserId={currentUser?.id || ""}
+        cloneSource={cloneSourceTicket}
       />
 
       {/* Modal Redesenhado e Otimizado de Atendimento / Consulta / Edição de Chamados */}
@@ -1926,6 +2045,8 @@ export default function ServiceDeskClient({
           currentUser={currentUser}
           initialRequesters={initialRequesters}
           initialCatalogItems={initialCatalogItems}
+          canClone={canCreateTicket}
+          onCloneTicket={(t) => handleCloneTicket(t)}
           onTicketUpdated={(updated) => {
             setTickets((prev) =>
               prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t))

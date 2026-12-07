@@ -1,7 +1,7 @@
 "use client";
 
-import { X, HeadphonesIcon } from "lucide-react";
-import TicketForm from "@/app/(authenticated)/service-desk/new/TicketForm";
+import { X, HeadphonesIcon, Copy } from "lucide-react";
+import TicketForm, { TicketCloneSource } from "@/app/(authenticated)/service-desk/new/TicketForm";
 
 interface NewTicketModalProps {
   isOpen: boolean;
@@ -14,6 +14,7 @@ interface NewTicketModalProps {
   initialRequesters?: any[];
   initialCatalogItems?: any[];
   currentUserId: string;
+  cloneSource?: TicketCloneSource | null;
 }
 
 export default function NewTicketModal({
@@ -27,6 +28,7 @@ export default function NewTicketModal({
   initialRequesters,
   initialCatalogItems,
   currentUserId,
+  cloneSource = null,
 }: NewTicketModalProps) {
   if (!isOpen) return null;
 
@@ -43,14 +45,18 @@ export default function NewTicketModal({
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-surface-elevated/40 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
-              <HeadphonesIcon className="w-4 h-4" />
+              {cloneSource ? <Copy className="w-4 h-4" /> : <HeadphonesIcon className="w-4 h-4" />}
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-extrabold text-foreground tracking-tight">
-                Novo Chamado (Service Desk)
+                {cloneSource
+                  ? `Novo chamado a partir de #${cloneSource.code}`
+                  : "Novo Chamado (Service Desk)"}
               </h2>
               <p className="text-[11px] text-muted-foreground">
-                Abertura instantânea em modal leve, com cadastro manual flexível e catálogo de itens.
+                {cloneSource
+                  ? "Edite os campos copiados antes de confirmar a criação do novo chamado independente."
+                  : "Abertura instantânea em modal leve, com cadastro manual flexível e catálogo de itens."}
               </p>
             </div>
           </div>
@@ -67,6 +73,7 @@ export default function NewTicketModal({
         {/* Modal Body */}
         <div className="flex-1 flex flex-col overflow-hidden bg-background/30">
           <TicketForm
+            key={cloneSource ? `clone-${cloneSource.id}` : "new-ticket"}
             categories={categories}
             assets={assets}
             departments={departments}
@@ -74,6 +81,7 @@ export default function NewTicketModal({
             initialRequesters={initialRequesters}
             initialCatalogItems={initialCatalogItems}
             currentUserId={currentUserId}
+            cloneSource={cloneSource}
             onClose={onClose}
             onSuccess={onSuccess}
             isModal={true}

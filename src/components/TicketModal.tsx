@@ -7,7 +7,7 @@ import {
   Trash2, UserCheck, RefreshCw, Send, Check,
   Printer, Sparkles, Building, Layers, Eye, Box, Plus, Edit2, UserPlus,
   CornerDownRight, RotateCcw, AlertTriangle, FileText, CheckCheck,
-  ChevronDown, ExternalLink, HelpCircle
+  ChevronDown, ExternalLink, HelpCircle, Copy
 } from "lucide-react";
 import SmartSelect, { SmartSelectOption } from "@/components/SmartSelect";
 import { calculateDuration, formatDateOnly, formatTimeOnly } from "@/lib/ticketReports";
@@ -26,6 +26,8 @@ export interface TicketModalProps {
   initialCatalogItems?: any[];
   onTicketUpdated?: (updatedTicket: any) => void;
   onTicketDeleted?: (deletedTicketId: string) => void;
+  onCloneTicket?: (ticket: any) => void;
+  canClone?: boolean;
 }
 
 const STATUS_CONFIG: Record<string, { label: string; badge: string; desc: string }> = {
@@ -83,6 +85,8 @@ export function TicketModal({
   initialCatalogItems = [],
   onTicketUpdated,
   onTicketDeleted,
+  onCloneTicket,
+  canClone = true,
 }: TicketModalProps) {
   const [activeTab, setActiveTab] = useState<"details" | "comments" | "items" | "history">("details");
   const [ticket, setTicket] = useState<any>(initialTicket || null);
@@ -425,6 +429,16 @@ export function TicketModal({
               {ticket?.code || "CH-..."}
             </span>
 
+            {ticket?.cloned_from_code && (
+              <span
+                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-primary-soft text-primary border border-primary/25 shrink-0"
+                title={ticket?.cloned_by_name ? `Clonado por ${ticket.cloned_by_name}` : "Chamado clonado"}
+              >
+                <Copy className="w-3 h-3" />
+                <span>Clonado de #{ticket.cloned_from_code}</span>
+              </span>
+            )}
+
             <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider shrink-0 hidden sm:inline-block">
               {ticket?.type === "INCIDENT" ? "Incidente" : "Requisição"}
             </span>
@@ -468,6 +482,18 @@ export function TicketModal({
               <span className="text-xs font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-lg animate-in fade-in hidden sm:inline-block">
                 {toastMessage}
               </span>
+            )}
+
+            {onCloneTicket && canClone && ticket && (
+              <button
+                type="button"
+                onClick={() => onCloneTicket(ticket)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold text-primary bg-primary/10 hover:bg-primary/20 border border-primary/25 transition-colors cursor-pointer"
+                title="Clonar chamado (criar novo a partir deste)"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Clonar chamado</span>
+              </button>
             )}
 
             <button

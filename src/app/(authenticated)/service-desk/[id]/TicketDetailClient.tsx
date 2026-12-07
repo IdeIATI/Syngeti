@@ -7,9 +7,10 @@ import {
   ArrowLeft, CheckCircle2, Clock, ShieldAlert, User, 
   MessageSquare, Lock, AlertCircle, Laptop, Calendar, 
   Trash2, UserCheck, RefreshCw, Send, Check, X,
-  Printer, Sparkles, Building, Layers, Eye, Box, Plus, Edit2, UserPlus
+  Printer, Sparkles, Building, Layers, Eye, Box, Plus, Edit2, UserPlus, Copy
 } from "lucide-react";
 import SmartSelect, { SmartSelectOption } from "@/components/SmartSelect";
+import { canWrite, isAdminRole } from "@/lib/permissions";
 
 interface Comment {
   id: string;
@@ -30,7 +31,7 @@ interface TicketDetailProps {
   departments: Array<{ id: string; name: string }>;
   assets: Array<{ id: string; name: string; internal_id: string; asset_tag?: string | null; type?: string }>;
   users: Array<{ id: string; name: string; email: string; job_title?: string | null }>;
-  currentUser: { id: string; name: string; email: string; role?: string } | null;
+  currentUser: { id: string; name: string; email: string; role?: string; permissions?: any } | null;
   initialRequesters?: any[];
   initialCatalogItems?: any[];
 }
@@ -476,6 +477,16 @@ export default function TicketDetailClient({
               <span className="font-mono text-sm font-extrabold text-primary bg-primary/10 border border-primary/20 px-2.5 py-0.5 rounded-md">
                 {ticket.code}
               </span>
+              {ticket.cloned_from_code && (
+                <Link
+                  href={ticket.cloned_from_id ? `/service-desk/${ticket.cloned_from_id}` : "#"}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-primary-soft text-primary border border-primary/25 hover:opacity-90 transition-opacity"
+                  title={ticket.cloned_by_name ? `Clonado por ${ticket.cloned_by_name}` : "Chamado clonado"}
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>Clonado de #{ticket.cloned_from_code}</span>
+                </Link>
+              )}
               <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 {ticket.type === "INCIDENT" ? "Incidente" : "Requisição"}
               </span>
@@ -491,6 +502,17 @@ export default function TicketDetailClient({
 
         {/* Header Actions */}
         <div className="flex items-center gap-2.5 flex-wrap self-end sm:self-auto">
+          {(!currentUser || isAdminRole(currentUser.role) || canWrite(currentUser.permissions, "service_desk")) && (
+            <Link
+              href={`/service-desk/new?cloneFrom=${ticket.id}`}
+              className="inline-flex items-center gap-1.5 bg-surface-elevated text-foreground border border-border hover:border-primary/50 hover:text-primary px-3.5 py-2 rounded-xl text-xs font-bold transition-colors shadow-xs"
+              title="Clonar este chamado para criar um novo independente"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Clonar chamado</span>
+            </Link>
+          )}
+
           {ticket.status !== "RESOLVED" && ticket.status !== "CLOSED" ? (
             <button
               type="button"

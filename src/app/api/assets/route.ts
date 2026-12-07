@@ -3,6 +3,9 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { areStringsEquivalent } from "@/lib/normalize";
+import { resolveCurrentUser } from "@/lib/currentUser";
+import { canRead, canWrite, isAdminRole } from "@/lib/permissions";
+import { validateUniqueAssetIdentifiers } from "@/lib/assetValidation";
 
 // Cache em memória de ativos para aceleração de telas e comboboxes
 let cachedAssets: { data: any; expiresAt: number } | null = null;
@@ -18,24 +21,42 @@ export async function GET() {
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
     }
 
-    if (cachedAssets && cachedAssets.expiresAt > Date.now()) {
+    const user = await resolveCurrentUser(session);
+    if (!user) {
+      return NextResponse.json({ error: "Usuário inválido" }, { status: 401 });
+    }
+
+    const isAdmin = isAdminRole(user.role);
+    if (!isAdmin && !canRead(user.permissions, "cmdb")) {
+      return NextResponse.json({ error: "Sem permissão para visualizar equipamentos" }, { status: 403 });
+    }
+
+    if (isAdmin && cachedAssets && cachedAssets.expiresAt > Date.now()) {
       return NextResponse.json(cachedAssets.data);
     }
 
     const assets = await prisma.asset.findMany({
+      where: isAdmin ? undefined : { company_id: user.company_id },
       include: {
         computer: true,
+        network_device: true,
+        printer: true,
         department: true,
         location: true,
         user: true,
+        cloned_from: {
+          select: { id: true, name: true, internal_id: true, asset_tag: true },
+        },
       },
-      orderBy: { name: "asc" }
+      orderBy: { name: "asc" },
     });
 
-    cachedAssets = {
-      data: assets,
-      expiresAt: Date.now() + 60 * 1000,
-    };
+    if (isAdmin) {
+      cachedAssets = {
+        data: assets,
+        expiresAt: Date.now() + 60 * 1000,
+      };
+    }
 
     return NextResponse.json(assets);
   } catch (error: any) {
@@ -51,65 +72,254 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
     }
 
+    const user = await resolveCurrentUser(session);
+    if (!user) {
+      return NextResponse.json({ error: "Usuário inválido" }, { status: 401 });
+    }
+
+    const isAdmin = isAdminRole(user.role);
+    if (!isAdmin && !canWrite(user.permissions, "cmdb")) {
+      return NextResponse.json(
+        { error: "Você não possui permissão para cadastrar ou clonar equipamentos." },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
-    
-    // Prevenção de duplicidade por patrimônio (asset_tag) ou nome idêntico
-    if (body.asset_tag && body.asset_tag.trim()) {
-      const existingTag = await prisma.asset.findFirst({
-        where: { asset_tag: body.asset_tag.trim() }
+    const isClone = Boolean(body.is_clone || body.cloned_from_id);
+    const isStrict = Boolean(isClone || body.strict_validation);
+
+    let sourceAsset: { id: string; internal_id: string; asset_tag: string | null; company_id: string } | null = null;
+    if (body.cloned_from_id && String(body.cloned_from_id).trim() !== "") {
+      sourceAsset = await prisma.asset.findUnique({
+        where: { id: String(body.cloned_from_id).trim() },
+        select: { id: true, internal_id: true, asset_tag: true, company_id: true },
       });
-      if (existingTag) {
-        return NextResponse.json({ ...existingTag, _alreadyExisted: true }, { status: 200 });
+      if (!sourceAsset) {
+        return NextResponse.json(
+          { error: "Equipamento original informado para clonagem não foi encontrado." },
+          { status: 404 }
+        );
       }
-    } else if (body.name && body.name.trim()) {
-      const allAssets = await prisma.asset.findMany({ select: { id: true, name: true, internal_id: true, asset_tag: true } });
-      const existing = allAssets.find(a => areStringsEquivalent(a.name, body.name.trim()));
-      if (existing) {
-        return NextResponse.json({ ...existing, _alreadyExisted: true }, { status: 200 });
+      if (!isAdmin && sourceAsset.company_id !== user.company_id) {
+        return NextResponse.json(
+          { error: "Sem permissão para clonar equipamento de outra empresa/CNPJ." },
+          { status: 403 }
+        );
       }
     }
 
-    // Generate a unique internal ID
-    const count = await prisma.asset.count();
-    const internal_id = `AST-${String(count + 1).padStart(4, '0')}`;
+    if (isStrict) {
+      if (!body.name?.trim()) {
+        return NextResponse.json(
+          { error: "Nome do equipamento é obrigatório.", field: "name" },
+          { status: 400 }
+        );
+      }
+
+      if (isClone && !body.asset_tag?.trim()) {
+        return NextResponse.json(
+          {
+            error: "O identificador patrimonial único é obrigatório ao clonar um equipamento.",
+            field: "asset_tag",
+          },
+          { status: 400 }
+        );
+      }
+
+      const validation = await validateUniqueAssetIdentifiers({
+        asset_tag: body.asset_tag,
+        serial_number: body.serial_number,
+        hostname: body.hostname,
+        ip_address: body.ip_address,
+        mac_address: body.mac_address,
+      });
+
+      if (!validation.valid) {
+        return NextResponse.json(
+          { error: validation.error, field: validation.field },
+          { status: 409 }
+        );
+      }
+    } else {
+      // Fluxo legado não-estrito (criação rápida inline via SmartSelect)
+      if (body.asset_tag && body.asset_tag.trim()) {
+        const existingTag = await prisma.asset.findFirst({
+          where: { asset_tag: body.asset_tag.trim() },
+        });
+        if (existingTag) {
+          return NextResponse.json({ ...existingTag, _alreadyExisted: true }, { status: 200 });
+        }
+      } else if (body.name && body.name.trim()) {
+        const allAssets = await prisma.asset.findMany({
+          select: { id: true, name: true, internal_id: true, asset_tag: true },
+        });
+        const existing = allAssets.find((a) => areStringsEquivalent(a.name, body.name.trim()));
+        if (existing) {
+          return NextResponse.json({ ...existing, _alreadyExisted: true }, { status: 200 });
+        }
+      }
+    }
 
     const defaultCompany = await prisma.company.findFirst();
+    const targetCompanyId = isAdmin
+      ? body.company_id || user.company_id || defaultCompany?.id
+      : user.company_id;
 
-    const assetData: any = {
-      internal_id,
-      name: body.name || "Novo Equipamento",
-      type: body.type || "OTHER",
-      asset_tag: body.asset_tag || null,
-      manufacturer: body.manufacturer || null,
-      model: body.model || null,
-      serial_number: body.serial_number || null,
-      status: body.status || "IN_USE",
-      purchase_date: body.purchase_date ? new Date(body.purchase_date) : null,
-      warranty_end: body.warranty_end ? new Date(body.warranty_end) : null,
-      purchase_value: body.purchase_value ? parseFloat(body.purchase_value) : null,
-      notes: body.notes || null,
-      company_id: body.company_id || defaultCompany?.id,
-      location_id: body.location_id || null,
-      department_id: body.department_id || null,
-      user_id: body.user_id || null,
-    };
-
-    if (body.type === 'COMPUTER' && (body.ip_address || body.mac_address || body.os_name || body.processor || body.memory_mb || body.storage_gb)) {
-      assetData.computer = {
-        create: {
-          ip_address: body.ip_address || null,
-          mac_address: body.mac_address || null,
-          os_name: body.os_name || null,
-          processor: body.processor || null,
-          memory_mb: body.memory_mb ? parseInt(body.memory_mb) : null,
-          storage_gb: body.storage_gb ? parseInt(body.storage_gb) : null,
-        }
-      };
+    if (!targetCompanyId) {
+      return NextResponse.json({ error: "Empresa/unidade obrigatória." }, { status: 400 });
     }
 
-    const asset = await prisma.asset.create({
-      data: assetData
-    });
+    const assetType = body.type || "OTHER";
+    const hasComputerSpecs = Boolean(
+      body.hostname ||
+        body.ip_address ||
+        body.mac_address ||
+        body.os_name ||
+        body.os_version ||
+        body.processor ||
+        body.memory_mb ||
+        body.storage_gb ||
+        body.device_type ||
+        body.domain_workgroup ||
+        body.physical_location
+    );
+    const hasNetworkSpecs = Boolean(
+      body.ip_address || body.mac_address || body.firmware || body.port_count
+    );
+    const hasPrinterSpecs = Boolean(
+      body.ip_address || body.mac_address || body.is_network !== undefined
+    );
+
+    let asset: any = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        asset = await prisma.$transaction(async (tx) => {
+          const [lastAsset, count] = await Promise.all([
+            tx.asset.findFirst({
+              where: { internal_id: { startsWith: "AST-" } },
+              orderBy: { internal_id: "desc" },
+              select: { internal_id: true },
+            }),
+            tx.asset.count(),
+          ]);
+
+          const lastNum = lastAsset?.internal_id
+            ? parseInt(lastAsset.internal_id.replace(/[^0-9]/g, ""), 10) || 0
+            : 0;
+          const nextNum = Math.max(lastNum, count) + 1 + attempt;
+          const internal_id = `AST-${String(nextNum).padStart(4, "0")}`;
+          const now = new Date();
+
+          const assetData: any = {
+            internal_id,
+            name: body.name?.trim() || "Novo Equipamento",
+            type: assetType,
+            asset_tag: body.asset_tag?.trim() || null,
+            manufacturer: body.manufacturer?.trim() || null,
+            model: body.model?.trim() || null,
+            serial_number: body.serial_number?.trim() || null,
+            status: body.status || "IN_USE",
+            purchase_date: body.purchase_date ? new Date(body.purchase_date) : null,
+            warranty_end: body.warranty_end ? new Date(body.warranty_end) : null,
+            purchase_value: body.purchase_value ? parseFloat(body.purchase_value) : null,
+            notes: body.notes?.trim() || null,
+            company_id: targetCompanyId,
+            location_id: body.location_id || null,
+            department_id: body.department_id || null,
+            user_id: body.user_id || null,
+            cloned_from_id: sourceAsset?.id || null,
+            cloned_from_code: sourceAsset ? sourceAsset.asset_tag || sourceAsset.internal_id : null,
+            cloned_by_id: sourceAsset ? user.id : null,
+            cloned_by_name: sourceAsset ? user.name : null,
+            cloned_at: sourceAsset ? now : null,
+          };
+
+          if (assetType === "COMPUTER" && hasComputerSpecs) {
+            assetData.computer = {
+              create: {
+                hostname: body.hostname?.trim() || null,
+                ip_address: body.ip_address?.trim() || null,
+                mac_address: body.mac_address?.trim() || null,
+                os_name: body.os_name?.trim() || null,
+                os_version: body.os_version?.trim() || null,
+                processor: body.processor?.trim() || null,
+                memory_mb: body.memory_mb ? parseInt(body.memory_mb, 10) : null,
+                storage_gb: body.storage_gb ? parseInt(body.storage_gb, 10) : null,
+                device_type: body.device_type?.trim() || "DESKTOP",
+                domain_workgroup: body.domain_workgroup?.trim() || "WORKGROUP",
+                physical_location: body.physical_location?.trim() || null,
+              },
+            };
+          } else if (assetType === "NETWORK" && hasNetworkSpecs) {
+            assetData.network_device = {
+              create: {
+                ip_address: body.ip_address?.trim() || null,
+                mac_address: body.mac_address?.trim() || null,
+                firmware: body.firmware?.trim() || null,
+                port_count: body.port_count ? parseInt(body.port_count, 10) : null,
+              },
+            };
+          } else if (assetType === "PRINTER" && hasPrinterSpecs) {
+            assetData.printer = {
+              create: {
+                ip_address: body.ip_address?.trim() || null,
+                mac_address: body.mac_address?.trim() || null,
+                is_network: body.is_network !== undefined ? Boolean(body.is_network) : true,
+                page_count: 0,
+              },
+            };
+          }
+
+          const created = await tx.asset.create({
+            data: assetData,
+            include: {
+              computer: true,
+              network_device: true,
+              printer: true,
+              cloned_from: {
+                select: { id: true, name: true, internal_id: true, asset_tag: true },
+              },
+            },
+          });
+
+          if (sourceAsset) {
+            await tx.sentinelaAuditLog.create({
+              data: {
+                action: "CLONE_ASSET",
+                user_id: user.id,
+                user_name: user.name,
+                user_email: user.email,
+                details: JSON.stringify({
+                  new_asset_id: created.id,
+                  new_internal_id: created.internal_id,
+                  new_asset_tag: created.asset_tag,
+                  source_asset_id: sourceAsset.id,
+                  source_code: sourceAsset.asset_tag || sourceAsset.internal_id,
+                  company_id: targetCompanyId,
+                  cloned_at: now.toISOString(),
+                }),
+              },
+            });
+          }
+
+          return created;
+        });
+        break;
+      } catch (txErr: any) {
+        if (txErr?.code === "P2002" && attempt < 2) {
+          const target = String(txErr?.meta?.target || "");
+          if (target.includes("asset_tag")) {
+            return NextResponse.json(
+              { error: "Número de patrimônio já cadastrado.", field: "asset_tag" },
+              { status: 409 }
+            );
+          }
+          continue;
+        }
+        throw txErr;
+      }
+    }
 
     invalidateAssetsCache();
     return NextResponse.json(asset, { status: 201 });
