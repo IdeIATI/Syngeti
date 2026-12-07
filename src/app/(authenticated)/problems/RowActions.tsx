@@ -1,7 +1,8 @@
 "use client";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Eye, Trash2, Copy } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Eye, Trash2, Copy, Loader2 } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
 
 export default function RowActions({
   id,
@@ -15,6 +16,18 @@ export default function RowActions({
   cloneTitle?: string;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const [isCloning, setIsCloning] = useState(false);
+
+  useEffect(() => {
+    setIsCloning(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!isCloning) return;
+    const timer = setTimeout(() => setIsCloning(false), 8000);
+    return () => clearTimeout(timer);
+  }, [isCloning]);
 
   const handleDelete = async () => {
     if (!confirm("Deseja realmente excluir este registro?")) return;
@@ -37,15 +50,36 @@ export default function RowActions({
       {cloneHref && (
         <Link
           href={cloneHref}
-          className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg transition-colors"
+          prefetch={false}
+          aria-busy={isCloning}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+              return;
+            }
+            if (isCloning) {
+              e.preventDefault();
+              return;
+            }
+            setIsCloning(true);
+          }}
+          className={`p-2 rounded-lg transition-colors ${
+            isCloning
+              ? "text-primary bg-primary/15 cursor-wait"
+              : "text-muted-foreground hover:text-primary hover:bg-primary/10"
+          }`}
           title={cloneTitle || "Clonar registro"}
           aria-label={cloneTitle || "Clonar registro"}
         >
-          <Copy className="w-4 h-4" />
+          {isCloning ? (
+            <Loader2 className="w-4 h-4 animate-spin text-primary" />
+          ) : (
+            <Copy className="w-4 h-4" />
+          )}
         </Link>
       )}
       <Link 
-        href={viewPath} 
+        href={viewPath}
+        prefetch={false}
         className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg transition-colors"
         title="Visualizar/Editar"
       >

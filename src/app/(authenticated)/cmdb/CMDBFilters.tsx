@@ -1,29 +1,55 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useEffect } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useState, useEffect, useRef } from "react";
 import { Search } from "lucide-react";
 
 export default function CMDBFilters() {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
-  
+
   const [q, setQ] = useState(searchParams.get("q") || "");
   const [status, setStatus] = useState(searchParams.get("status") || "");
   const [type, setType] = useState(searchParams.get("type") || "");
 
-  // Debounce search
+  const pathnameRef = useRef(pathname);
+  const userChangedRef = useRef(false);
+
   useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
+  // Debounce search somente quando o usuário altera filtros em /cmdb
+  useEffect(() => {
+    if (!userChangedRef.current) return;
+
+    const currentQ = searchParams.get("q") || "";
+    const currentStatus = searchParams.get("status") || "";
+    const currentType = searchParams.get("type") || "";
+    if (q === currentQ && status === currentStatus && type === currentType) {
+      userChangedRef.current = false;
+      return;
+    }
+
     const timeout = setTimeout(() => {
+      userChangedRef.current = false;
+      if (
+        pathnameRef.current !== "/cmdb" ||
+        (typeof window !== "undefined" && window.location.pathname !== "/cmdb")
+      ) {
+        return;
+      }
       const params = new URLSearchParams();
       if (q) params.set("q", q);
       if (status) params.set("status", status);
       if (type) params.set("type", type);
-      router.push(`/cmdb?${params.toString()}`);
+      const qs = params.toString();
+      router.replace(qs ? `/cmdb?${qs}` : "/cmdb");
     }, 400);
 
     return () => clearTimeout(timeout);
-  }, [q, status, type, router]);
+  }, [q, status, type, router, searchParams]);
 
   return (
     <div className="bg-surface p-4 rounded-xl border border-border shadow-sm flex flex-col sm:flex-row gap-4 mb-6">
@@ -33,14 +59,20 @@ export default function CMDBFilters() {
           type="text" 
           placeholder="Pesquisar por nome, patrimônio ou série..." 
           value={q}
-          onChange={e => setQ(e.target.value)}
+          onChange={e => {
+            userChangedRef.current = true;
+            setQ(e.target.value);
+          }}
           className="w-full pl-9 pr-3 py-2 rounded-lg border border-border bg-background text-sm focus:ring-primary focus:border-primary"
         />
       </div>
       <div className="flex gap-4 sm:w-auto">
         <select 
           value={type} 
-          onChange={e => setType(e.target.value)}
+          onChange={e => {
+            userChangedRef.current = true;
+            setType(e.target.value);
+          }}
           className="py-2 px-3 rounded-lg border border-border bg-background text-sm focus:ring-primary focus:border-primary"
         >
           <option value="">Todos os Tipos</option>
@@ -52,7 +84,10 @@ export default function CMDBFilters() {
 
         <select 
           value={status} 
-          onChange={e => setStatus(e.target.value)}
+          onChange={e => {
+            userChangedRef.current = true;
+            setStatus(e.target.value);
+          }}
           className="py-2 px-3 rounded-lg border border-border bg-background text-sm focus:ring-primary focus:border-primary"
         >
           <option value="">Todos os Status</option>

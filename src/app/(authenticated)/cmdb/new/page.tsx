@@ -26,9 +26,18 @@ export default async function NewAssetPage({
   // Buscar dados para popular os selects e eventual equipamento de origem em paralelo
   const [currentUser, companies, locations, departments, users, sourceAsset] = await Promise.all([
     resolveCurrentUser(session),
-    prisma.company.findMany({ orderBy: { trade_name: "asc" } }),
-    prisma.location.findMany({ orderBy: { name: "asc" } }),
-    prisma.department.findMany({ orderBy: { name: "asc" } }),
+    prisma.company.findMany({
+      select: { id: true, corporate_name: true, trade_name: true },
+      orderBy: { trade_name: "asc" },
+    }),
+    prisma.location.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.department.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
     prisma.user.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
     cloneFromId
       ? prisma.asset.findUnique({
@@ -96,8 +105,8 @@ export default async function NewAssetPage({
         location_id: sourceAsset.location_id || "",
         department_id: sourceAsset.department_id || "",
         user_id: sourceAsset.user_id || "",
-        purchase_date: sourceAsset.purchase_date,
-        warranty_end: sourceAsset.warranty_end,
+        purchase_date: sourceAsset.purchase_date ? sourceAsset.purchase_date.toISOString() : "",
+        warranty_end: sourceAsset.warranty_end ? sourceAsset.warranty_end.toISOString() : "",
         purchase_value: sourceAsset.purchase_value || "",
         notes: sourceAsset.notes || "",
         computer: sourceAsset.computer
@@ -178,6 +187,7 @@ export default async function NewAssetPage({
         </div>
 
         <AssetForm
+          key={cloneSource ? `clone-${cloneSource.id}` : "new-asset"}
           companies={allowedCompanies}
           locations={locations}
           departments={departments}

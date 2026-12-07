@@ -7,6 +7,7 @@ import { ArrowLeft, Monitor, Copy } from "lucide-react";
 import { resolveCurrentUser } from "@/lib/currentUser";
 import { canRead, canWrite, isAdminRole } from "@/lib/permissions";
 import AssetForm from "../new/AssetForm";
+import CloneAssetLink from "../CloneAssetLink";
 
 export const dynamic = "force-dynamic";
 
@@ -98,14 +99,11 @@ export default async function EditAssetPage({
 
         <div className="flex items-center gap-2.5 flex-wrap shrink-0">
           {canCreateOrEdit && (
-            <Link
+            <CloneAssetLink
               href={`/cmdb/new?cloneFrom=${asset.id}`}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-surface-2 text-foreground border border-border hover:border-primary/40 hover:text-primary transition-colors"
               title="Clonar especificações deste equipamento para um novo cadastro"
-            >
-              <Copy className="w-4 h-4" />
-              Clonar equipamento
-            </Link>
+            />
           )}
           {asset.type === "COMPUTER" && (
             <Link

@@ -9,7 +9,7 @@ import {
   CheckCircle2, UserCheck, ArrowRight, Eye, RefreshCw,
   ShieldAlert, User, Sparkles, Layers, Check, Calendar,
   BarChart3, FileSpreadsheet, FileText, PieChart, TrendingUp, SlidersHorizontal,
-  CalendarDays, CalendarRange, RotateCcw, X, ChevronDown, ChevronUp, Copy
+  CalendarDays, CalendarRange, RotateCcw, X, ChevronDown, ChevronUp, Copy, Loader2
 } from "lucide-react";
 import { canWrite, isAdminRole } from "@/lib/permissions";
 import type { TicketCloneSource } from "./new/TicketForm";
@@ -1476,7 +1476,11 @@ export default function ServiceDeskClient({
                                 title="Clonar chamado"
                                 aria-label={`Clonar chamado ${ticket.code}`}
                               >
-                                <Copy className="w-4 h-4" />
+                                {actionLoadingId === ticket.id ? (
+                                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                                ) : (
+                                  <Copy className="w-4 h-4" />
+                                )}
                               </button>
                             )}
                             <Link
@@ -1539,12 +1543,17 @@ export default function ServiceDeskClient({
                               {canCreateTicket && (
                                 <button
                                   type="button"
+                                  disabled={actionLoadingId === ticket.id}
                                   onClick={(e) => handleCloneTicket(ticket, e)}
-                                  className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                                  className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer disabled:opacity-50"
                                   title="Clonar chamado"
                                   aria-label={`Clonar chamado ${ticket.code}`}
                                 >
-                                  <Copy className="w-3.5 h-3.5" />
+                                  {actionLoadingId === ticket.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
                                 </button>
                               )}
                               <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${priorityInfo.badge}`}>
