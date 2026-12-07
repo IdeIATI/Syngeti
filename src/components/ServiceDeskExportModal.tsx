@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { 
   X, FileText, Table as TableIcon, FileSpreadsheet, Download, 
   Calendar, Filter, RefreshCw, CheckCircle2, Layers, Check,
@@ -14,6 +14,8 @@ import {
   STATUS_LABELS,
   PRIORITY_LABELS
 } from "@/lib/ticketReports";
+import ReportBrandSelector from "@/components/ReportBrandSelector";
+import { ReportBrandId, getStoredReportBrandId } from "@/lib/reportBrands";
 
 interface Category {
   id: string;
@@ -74,9 +76,16 @@ export default function ServiceDeskExportModal({
   const [filterDepartment, setFilterDepartment] = useState("ALL");
   const [filterAttendant, setFilterAttendant] = useState("ALL");
 
-  // Customização do cabeçalho do relatório
+  // Customização do cabeçalho do relatório e escolha do Manual da Marca
+  const [brandId, setBrandId] = useState<ReportBrandId>("syngeti");
   const [customTitle, setCustomTitle] = useState("RELATÓRIO GERENCIAL DE CHAMADOS");
-  const [customSubtitle, setCustomSubtitle] = useState("Service Desk • Indicadores e Acompanhamento de Chamados");
+  const [customSubtitle, setCustomSubtitle] = useState("Indicadores e Acompanhamento de Chamados");
+
+  useEffect(() => {
+    if (isOpen) {
+      setBrandId(getStoredReportBrandId());
+    }
+  }, [isOpen]);
   
   const [isExporting, setIsExporting] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -196,6 +205,7 @@ export default function ServiceDeskExportModal({
         filterSummary,
         authorName: currentUserName,
         dateRange: startDate && endDate ? `${startDate} a ${endDate}` : undefined,
+        brandId,
       };
 
       if (format === "PDF") {
@@ -203,7 +213,7 @@ export default function ServiceDeskExportModal({
       } else if (format === "XLSX") {
         await exportTicketsToExcel(ticketsToExport, reportOptions);
       } else {
-        exportTicketsToCSV(ticketsToExport);
+        exportTicketsToCSV(ticketsToExport, { brandId });
       }
 
       setFeedbackMsg({
@@ -261,10 +271,17 @@ export default function ServiceDeskExportModal({
         {/* Modal Body */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-5 text-xs">
           
+          {/* Seleção do Manual da Marca */}
+          <ReportBrandSelector
+            value={brandId}
+            onChange={setBrandId}
+            label="1. Manual da Marca do Relatório"
+          />
+
           {/* Formato do Arquivo */}
           <div>
             <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">
-              1. Selecione o Formato de Saída
+              2. Selecione o Formato de Saída
             </label>
             <div className="grid grid-cols-3 gap-2.5">
               <button
@@ -314,7 +331,7 @@ export default function ServiceDeskExportModal({
           {/* Origem / Escopo dos Dados */}
           <div>
             <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">
-              2. Escopo dos Dados
+              3. Escopo dos Dados
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label 

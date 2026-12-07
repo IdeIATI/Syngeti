@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Mail, ArrowRight, Copy, ArrowLeft } from "lucide-react";
 import { resolveCurrentUser } from "@/lib/currentUser";
-import { canWrite, isAdminRole } from "@/lib/permissions";
+import { canAdmin, canWrite, isAdminRole } from "@/lib/permissions";
+import { loadAssetFormCatalogs } from "@/lib/assetOptions";
 import AssetForm from "./AssetForm";
 
 export const dynamic = "force-dynamic";
@@ -23,22 +24,15 @@ export default async function NewAssetPage({
   const resolvedSearch = await searchParams;
   const cloneFromId = resolvedSearch?.cloneFrom?.trim() || "";
 
+  const currentUser = await resolveCurrentUser(session);
+  const isAdmin = isAdminRole(currentUser?.role);
+  if (currentUser && !isAdmin && !canWrite(currentUser.permissions, "cmdb")) {
+    redirect("/cmdb");
+  }
+
   // Buscar dados para popular os selects e eventual equipamento de origem em paralelo
-  const [currentUser, companies, locations, departments, users, sourceAsset] = await Promise.all([
-    resolveCurrentUser(session),
-    prisma.company.findMany({
-      select: { id: true, corporate_name: true, trade_name: true },
-      orderBy: { trade_name: "asc" },
-    }),
-    prisma.location.findMany({
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
-    prisma.department.findMany({
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
-    prisma.user.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+  const [catalogs, sourceAsset] = await Promise.all([
+    loadAssetFormCatalogs(isAdmin ? undefined : currentUser?.company_id),
     cloneFromId
       ? prisma.asset.findUnique({
           where: { id: cloneFromId },
@@ -71,14 +65,16 @@ export default async function NewAssetPage({
       : Promise.resolve(null),
   ]);
 
-  const isAdmin = isAdminRole(currentUser?.role);
-  if (currentUser && !isAdmin && !canWrite(currentUser.permissions, "cmdb")) {
-    redirect("/cmdb");
-  }
-
-  const allowedCompanies = companies.filter(
+  const allowedCompanies = catalogs.companies.filter(
     (c) => isAdmin || !currentUser?.company_id || c.id === currentUser.company_id
   );
+  const canCreateCatalog = !currentUser || isAdmin || canWrite(currentUser.permissions, "cmdb");
+  const canCreateCompany =
+    !currentUser ||
+    isAdmin ||
+    canAdmin(currentUser.permissions, "cmdb") ||
+    canAdmin(currentUser.permissions, "branding") ||
+    canAdmin(currentUser.permissions, "users");
 
   // Somente clona se pertence à empresa permitida; limpa identificadores únicos e ignora históricos/credenciais
   const isCloneAllowed =
@@ -105,6 +101,8 @@ export default async function NewAssetPage({
         location_id: sourceAsset.location_id || "",
         department_id: sourceAsset.department_id || "",
         user_id: sourceAsset.user_id || "",
+        responsible_name: sourceAsset.responsible_name || "",
+        responsible_type: sourceAsset.responsible_type || "",
         purchase_date: sourceAsset.purchase_date ? sourceAsset.purchase_date.toISOString() : "",
         warranty_end: sourceAsset.warranty_end ? sourceAsset.warranty_end.toISOString() : "",
         purchase_value: sourceAsset.purchase_value || "",
@@ -189,9 +187,14 @@ export default async function NewAssetPage({
         <AssetForm
           key={cloneSource ? `clone-${cloneSource.id}` : "new-asset"}
           companies={allowedCompanies}
-          locations={locations}
-          departments={departments}
-          users={users}
+          locations={catalogs.locations}
+          departments={catalogs.departments}
+          users={catalogs.users}
+          manualResponsibles={catalogs.manualResponsibles}
+          deviceTypes={catalogs.deviceTypes}
+          operatingSystems={catalogs.operatingSystems}
+          canCreateCatalog={canCreateCatalog}
+          canCreateCompany={canCreateCompany}
           initialData={initialCloneData}
           cloneSource={cloneSource}
         />

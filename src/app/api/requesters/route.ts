@@ -5,6 +5,7 @@ import { resolveCurrentUser } from "@/lib/currentUser";
 import { prisma } from "@/lib/prisma";
 import { areStringsEquivalent } from "@/lib/normalize";
 import { getUnifiedRequesters, invalidateRequestersCache } from "@/lib/requesters";
+import { canWrite, isAdminRole } from "@/lib/permissions";
 
 export { invalidateRequestersCache };
 
@@ -39,6 +40,24 @@ export async function POST(req: Request) {
     }
 
     const currentUser = await resolveCurrentUser(session);
+    if (!currentUser) {
+      return NextResponse.json({ error: "Usuário inválido" }, { status: 401 });
+    }
+
+    const isAdmin = isAdminRole(currentUser.role);
+    const canCreateRequester =
+      isAdmin ||
+      canWrite(currentUser.permissions, "cmdb") ||
+      canWrite(currentUser.permissions, "service_desk") ||
+      canWrite(currentUser.permissions, "users");
+
+    if (!canCreateRequester) {
+      return NextResponse.json(
+        { error: "Você não possui permissão para cadastrar responsáveis manuais." },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
     const name = body.name?.trim();
     const email = body.email?.trim() || null;
@@ -46,8 +65,8 @@ export async function POST(req: Request) {
     const job_title = body.job_title?.trim() || null;
     const department_name = body.department_name?.trim() || null;
 
-    if (!name) {
-      return NextResponse.json({ error: "Nome do solicitante é obrigatório" }, { status: 400 });
+    if (!name || name.length < 2) {
+      return NextResponse.json({ error: "Informe um nome válido (mínimo 2 caracteres)" }, { status: 400 });
     }
 
     // 1. Prevenção contra duplicidades (busca case/accent insensitive em requesters)
@@ -77,7 +96,7 @@ export async function POST(req: Request) {
       }, { status: 200 });
     }
 
-    // 2. Criação limpa de Solicitante Manual (SEM LOGIN, SEM SENHA, SEM ACESSO)
+    // 2. Criação limpa de Solicitante / Responsável Manual (SEM LOGIN, SEM SENHA, SEM ACESSO)
     const newRequester = await prisma.requester.create({
       data: {
         name,
@@ -100,6 +119,6 @@ export async function POST(req: Request) {
     }, { status: 201 });
   } catch (error: any) {
     console.error("POST /api/requesters error:", error);
-    return NextResponse.json({ error: error?.message || "Erro ao cadastrar solicitante" }, { status: 500 });
+    return NextResponse.json({ error: error?.message || "Erro ao cadastrar responsável" }, { status: 500 });
   }
 }

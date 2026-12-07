@@ -5,7 +5,8 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Monitor, Copy } from "lucide-react";
 import { resolveCurrentUser } from "@/lib/currentUser";
-import { canRead, canWrite, isAdminRole } from "@/lib/permissions";
+import { canAdmin, canRead, canWrite, isAdminRole } from "@/lib/permissions";
+import { loadAssetFormCatalogs } from "@/lib/assetOptions";
 import AssetForm from "../new/AssetForm";
 import CloneAssetLink from "../CloneAssetLink";
 
@@ -21,8 +22,13 @@ export default async function EditAssetPage({
 
   const { id } = await params;
 
-  const [currentUser, asset, companies, locations, departments, users] = await Promise.all([
-    resolveCurrentUser(session),
+  const currentUser = await resolveCurrentUser(session);
+  const isAdmin = isAdminRole(currentUser?.role);
+  if (currentUser && !isAdmin && !canRead(currentUser.permissions, "cmdb")) {
+    redirect("/dashboard");
+  }
+
+  const [asset, catalogs] = await Promise.all([
     prisma.asset.findUnique({
       where: { id },
       include: {
@@ -34,33 +40,31 @@ export default async function EditAssetPage({
         },
       },
     }),
-    prisma.company.findMany({
-      select: { id: true, corporate_name: true, trade_name: true },
-      orderBy: { trade_name: "asc" },
-    }),
-    prisma.location.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.department.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.user.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    loadAssetFormCatalogs(isAdmin ? undefined : currentUser?.company_id),
   ]);
 
   if (!asset) notFound();
 
-  const isAdmin = isAdminRole(currentUser?.role);
-  if (currentUser && !isAdmin && !canRead(currentUser.permissions, "cmdb")) {
-    redirect("/dashboard");
-  }
   if (!isAdmin && currentUser?.company_id && asset.company_id !== currentUser.company_id) {
     redirect("/cmdb");
   }
 
   const canCreateOrEdit = !currentUser || isAdmin || canWrite(currentUser.permissions, "cmdb");
+  const canCreateCompany =
+    !currentUser ||
+    isAdmin ||
+    canAdmin(currentUser.permissions, "cmdb") ||
+    canAdmin(currentUser.permissions, "branding") ||
+    canAdmin(currentUser.permissions, "users");
 
-  const formattedCompanies = companies
+  const formattedCompanies = catalogs.companies
     .filter((c) => isAdmin || !currentUser?.company_id || c.id === currentUser.company_id)
     .map((c) => ({
       id: c.id,
       name: c.trade_name || c.corporate_name,
       corporate_name: c.corporate_name,
+      trade_name: c.trade_name,
+      cnpj: c.cnpj,
     }));
 
   return (
@@ -119,9 +123,14 @@ export default async function EditAssetPage({
 
       <AssetForm
         companies={formattedCompanies}
-        locations={locations}
-        departments={departments}
-        users={users}
+        locations={catalogs.locations}
+        departments={catalogs.departments}
+        users={catalogs.users}
+        manualResponsibles={catalogs.manualResponsibles}
+        deviceTypes={catalogs.deviceTypes}
+        operatingSystems={catalogs.operatingSystems}
+        canCreateCatalog={canCreateOrEdit}
+        canCreateCompany={canCreateCompany}
         initialData={asset}
         assetId={asset.id}
       />

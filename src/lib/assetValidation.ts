@@ -1,4 +1,17 @@
 import { prisma } from "@/lib/prisma";
+import {
+  normalizeMacAddress,
+  validateAssetTechnicalFields,
+  type AssetTechnicalValidationInput,
+  type AssetTechnicalValidationResult,
+} from "@/lib/assetTechnicalValidation";
+
+export {
+  normalizeMacAddress,
+  validateAssetTechnicalFields,
+  type AssetTechnicalValidationInput,
+  type AssetTechnicalValidationResult,
+};
 
 export interface AssetIdentifierInput {
   asset_tag?: string | null;
@@ -16,11 +29,6 @@ export type AssetIdentifierValidationResult =
       field: "asset_tag" | "serial_number" | "hostname" | "ip_address" | "mac_address";
       error: string;
     };
-
-export function normalizeMacAddress(mac?: string | null): string {
-  if (!mac) return "";
-  return mac.trim().replace(/[:-]/g, "").toUpperCase();
-}
 
 /**
  * Valida unicidade de identificadores físicos e lógicos de equipamentos

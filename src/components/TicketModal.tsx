@@ -10,6 +10,7 @@ import {
   ChevronDown, ExternalLink, HelpCircle, Copy
 } from "lucide-react";
 import SmartSelect, { SmartSelectOption } from "@/components/SmartSelect";
+import PrintBrandHeader from "@/components/PrintBrandHeader";
 import { calculateDuration, formatDateOnly, formatTimeOnly } from "@/lib/ticketReports";
 
 export interface TicketModalProps {
@@ -416,9 +417,14 @@ export function TicketModal({
       onClick={handleExitTicket}
     >
       <div 
-        className="bg-surface border border-border rounded-2xl w-[92vw] max-w-[1300px] h-[90dvh] max-h-[90dvh] shadow-2xl flex flex-col overflow-hidden my-auto select-text"
+        className="bg-surface border border-border rounded-2xl w-[92vw] max-w-[1300px] h-[90dvh] max-h-[90dvh] shadow-2xl flex flex-col overflow-hidden my-auto select-text print:w-full print:h-auto print:max-w-none print:max-h-none print:border-none print:shadow-none"
         onClick={(e) => e.stopPropagation()}
       >
+        <PrintBrandHeader
+          title={`CHAMADO ${ticket?.code || ""}`}
+          subtitle={ticket?.title || "Detalhamento Técnico de Chamado"}
+          extraMeta={`Status: ${currentStatusInfo?.label || status}`}
+        />
         {/* ========================================================================= */}
         {/* A — CABEÇALHO FIXO                                                        */}
         {/* ========================================================================= */}

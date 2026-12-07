@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { 
@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { canWrite, isAdminRole } from "@/lib/permissions";
 import type { TicketCloneSource } from "./new/TicketForm";
+import ReportBrandSelector from "@/components/ReportBrandSelector";
+import { ReportBrandId, getStoredReportBrandId } from "@/lib/reportBrands";
 import dynamic from "next/dynamic";
 const ServiceDeskExportModal = dynamic(() => import("@/components/ServiceDeskExportModal"), {
   ssr: false,
@@ -151,7 +153,12 @@ export default function ServiceDeskClient({
   const [viewMode, setViewMode] = useState<"table" | "kanban" | "reports">("table");
   const [isNewTicketModalOpen, setIsNewTicketModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [reportBrandId, setReportBrandId] = useState<ReportBrandId>("syngeti");
   const [reportPeriod, setReportPeriod] = useState<"TODAY" | "LAST_7_DAYS" | "THIS_MONTH" | "LAST_30_DAYS" | "ALL">("THIS_MONTH");
+
+  useEffect(() => {
+    setReportBrandId(getStoredReportBrandId());
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState("ALL");
   const [filterPriority, setFilterPriority] = useState("ALL");
@@ -1630,12 +1637,19 @@ export default function ServiceDeskClient({
 
             {/* Quick Export Actions */}
             <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+              <ReportBrandSelector
+                compact
+                value={reportBrandId}
+                onChange={setReportBrandId}
+              />
+
               <button
                 type="button"
                 onClick={() => exportTicketsToPDF(reportFilteredTickets, { 
                   title: "RELATÓRIO GERENCIAL DE SERVICE DESK", 
                   authorName: currentUser?.name || "Administrador",
-                  filterSummary: `Período selecionado: ${reportPeriod === "THIS_MONTH" ? "Este Mês" : reportPeriod}`
+                  filterSummary: `Período selecionado: ${reportPeriod === "THIS_MONTH" ? "Este Mês" : reportPeriod}`,
+                  brandId: reportBrandId,
                 })}
                 className="inline-flex items-center justify-center gap-2 bg-danger/10 hover:bg-danger/20 text-danger border border-danger/30 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors shadow-xs"
                 title="Baixar relatório formatado em PDF"
@@ -1649,7 +1663,8 @@ export default function ServiceDeskClient({
                 onClick={() => exportTicketsToExcel(reportFilteredTickets, { 
                   title: "RELATÓRIO GERENCIAL DE SERVICE DESK", 
                   authorName: currentUser?.name || "Administrador",
-                  filterSummary: `Período selecionado: ${reportPeriod === "THIS_MONTH" ? "Este Mês" : reportPeriod}`
+                  filterSummary: `Período selecionado: ${reportPeriod === "THIS_MONTH" ? "Este Mês" : reportPeriod}`,
+                  brandId: reportBrandId,
                 })}
                 className="inline-flex items-center justify-center gap-2 bg-success/10 hover:bg-success/20 text-success border border-success/30 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors shadow-xs"
                 title="Baixar planilha de dados e indicadores em Excel (.xlsx)"
@@ -1906,7 +1921,8 @@ export default function ServiceDeskClient({
                 type="button"
                 onClick={() => exportTicketsToPDF(reportFilteredTickets, { 
                   title: "RELATÓRIO GERENCIAL DE SERVICE DESK", 
-                  authorName: currentUser?.name || "Administrador"
+                  authorName: currentUser?.name || "Administrador",
+                  brandId: reportBrandId,
                 })}
                 className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline"
               >

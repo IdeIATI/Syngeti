@@ -10,6 +10,7 @@ import {
   Printer, Sparkles, Building, Layers, Eye, Box, Plus, Edit2, UserPlus, Copy
 } from "lucide-react";
 import SmartSelect, { SmartSelectOption } from "@/components/SmartSelect";
+import PrintBrandHeader from "@/components/PrintBrandHeader";
 import { canWrite, isAdminRole } from "@/lib/permissions";
 
 interface Comment {
@@ -461,6 +462,11 @@ export default function TicketDetailClient({
 
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12">
+      <PrintBrandHeader
+        title={`CHAMADO ${ticket.code}`}
+        subtitle={ticket.title}
+        extraMeta={`Status: ${status}`}
+      />
       
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-surface p-4 sm:p-6 rounded-2xl border border-border shadow-xs gap-4">

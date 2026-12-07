@@ -8,6 +8,7 @@ import { canRead, canWrite, isAdminRole } from "@/lib/permissions";
 import { Server, Monitor, Printer, Network, ChevronLeft, ChevronRight, Boxes, Copy, CheckCircle2 } from "lucide-react";
 import RowActions from "../problems/RowActions";
 import CMDBFilters from "./CMDBFilters";
+import CMDBReportButton from "@/components/cmdb/CMDBReportButton";
 
 export const dynamic = "force-dynamic";
 
@@ -94,7 +95,8 @@ export default async function CMDBPage({
           <h2 className="text-2xl font-bold text-foreground">Inventário Corporativo (CMDB)</h2>
           <p className="text-sm text-muted-foreground mt-1">Gerencie todos os hardwares, dispositivos e ativos da organização.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          <CMDBReportButton currentUserName={currentUser?.name || session.user?.name || "Administrador"} />
           <Link 
             href="/cmdb/stock"
             className="border border-border bg-surface-hover text-foreground px-4 py-2.5 rounded-lg text-sm font-semibold hover:border-primary/40 transition-colors shadow-sm flex items-center gap-2"
@@ -189,7 +191,18 @@ export default async function CMDBPage({
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
-                      {asset.user?.name || asset.department?.name || "Não atribuído"}
+                      {asset.user?.name ? (
+                        asset.user.name
+                      ) : asset.responsible_name ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="text-foreground font-medium">{asset.responsible_name}</span>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-warning/10 text-warning border border-warning/25">
+                            Manual
+                          </span>
+                        </span>
+                      ) : (
+                        asset.department?.name || "Não atribuído"
+                      )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right">
                       <RowActions

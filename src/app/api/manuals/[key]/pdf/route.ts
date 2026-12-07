@@ -33,21 +33,26 @@ export async function GET(
       return new NextResponse("Manual não encontrado", { status: 404 });
     }
 
+    const { searchParams } = new URL(request.url);
+    const brandId = searchParams.get("brand");
+
     const pdfBytes = generateManualPdf({
       title: manual.title,
       module: manual.module,
       version: manual.version,
       contentMarkdown: manual.content_markdown || manual.description || manual.title,
+      brandId,
     });
 
-    const safeFilename = `${manual.title.replace(/[^a-zA-Z0-9_-]/g, "_")}_v${manual.version}.pdf`;
+    const prefix = brandId === "dlamb" ? "dlamb_" : "syngeti_";
+    const safeFilename = `${prefix}${manual.title.replace(/[^a-zA-Z0-9_-]/g, "_")}_v${manual.version}.pdf`;
 
     return new NextResponse(Buffer.from(pdfBytes), {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `inline; filename="${safeFilename}"`,
-        "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+        "Cache-Control": "private, max-age=300",
       },
     });
   } catch (error: any) {

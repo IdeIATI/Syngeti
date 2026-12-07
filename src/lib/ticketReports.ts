@@ -2,6 +2,14 @@
 // sob demanda via import() dinâmico dentro das funções de exportação, evitando
 // sobrecarregar a thread principal e o bundle inicial da aplicação.
 
+import { ReportBrandId, resolveReportBrand } from "@/lib/reportBrands";
+import {
+  drawBrandedKpiCards,
+  drawBrandedPdfFooters,
+  drawBrandedPdfHeader,
+  loadReportBrandLogo,
+} from "@/lib/reportPdfEngine";
+
 export interface TicketReportItem {
   id: string;
   code: string;
@@ -63,6 +71,7 @@ export interface ReportOptions {
   filterSummary?: string;
   authorName?: string;
   dateRange?: string;
+  brandId?: ReportBrandId;
 }
 
 export function formatDate(dateVal?: string | Date | null): string {
@@ -166,6 +175,7 @@ export function calculateDuration(
  * Exporta chamados para planilha Microsoft Excel (.xlsx) com múltiplas abas e formatação profissional
  */
 export async function exportTicketsToExcel(tickets: TicketReportItem[], options: ReportOptions = {}) {
+  const brand = resolveReportBrand(options.brandId);
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
@@ -237,7 +247,8 @@ export async function exportTicketsToExcel(tickets: TicketReportItem[], options:
   });
 
   const summaryRows: any[] = [
-    { "Indicador": "Sistema", "Valor": "SYNGETI - Gestão Integrada de TI" },
+    { "Indicador": "Marca / Identidade", "Valor": `${brand.name} — ${brand.tagline}` },
+    { "Indicador": "Manual Aplicado", "Valor": brand.manualLabel },
     { "Indicador": "Relatório", "Valor": options.title || "Relatório de Chamados (Service Desk)" },
     { "Indicador": "Data de Extração", "Valor": new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) },
     { "Indicador": "Gerado por", "Valor": options.authorName || "Administrador" },
@@ -255,17 +266,22 @@ export async function exportTicketsToExcel(tickets: TicketReportItem[], options:
   ];
 
   const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
-  wsSummary["!cols"] = [{ wch: 35 }, { wch: 40 }];
+  wsSummary["!cols"] = [{ wch: 35 }, { wch: 45 }];
   XLSX.utils.book_append_sheet(wb, wsSummary, "Resumo Executivo");
 
   const today = new Date().toISOString().split("T")[0];
-  XLSX.writeFile(wb, `relatorio_chamados_${today}.xlsx`);
+  XLSX.writeFile(wb, `${brand.filePrefix}_relatorio_chamados_${today}.xlsx`);
 }
 
 /**
- * Exporta chamados para relatório executivo em PDF (.pdf) profissional com cabeçalho, KPIs, tabela estilizada e paginação
+ * Exporta chamados para relatório executivo em PDF (.pdf) profissional seguindo o Manual da Marca selecionado
  */
 export async function exportTicketsToPDF(tickets: TicketReportItem[], options: ReportOptions = {}) {
+  const brand = resolveReportBrand(options.brandId);
+  const logo = await loadReportBrandLogo(
+    brand.headerStyle === "dark-banner" ? brand.logos.negative : brand.logos.positive
+  );
+
   const { jsPDF } = await import("jspdf");
   const autoTableModule = await import("jspdf-autotable");
   const autoTable = (autoTableModule as any).default || autoTableModule;
@@ -277,97 +293,43 @@ export async function exportTicketsToPDF(tickets: TicketReportItem[], options: R
     format: "a4",
   });
 
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-
-  // 1. Top Banner / Header Decorativo
-  doc.setFillColor(15, 23, 42); // Slate 900
-  doc.rect(0, 0, pageWidth, 24, "F");
-
-  // Barra de destaque azul primário SYNGETI
-  doc.setFillColor(2, 132, 199); // Sky 600
-  doc.rect(0, 24, pageWidth, 2, "F");
-
-  // Logotipo / Título da Empresa
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.setTextColor(255, 255, 255);
-  doc.text("SYNGETI", 14, 11);
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.setTextColor(56, 189, 248); // Sky 400
-  doc.text("GESTÃO INTEGRADA DE TI • SERVICE DESK", 14, 16);
-
-  // Título do Relatório no Banner
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
-  doc.setTextColor(255, 255, 255);
-  doc.text(options.title || "RELATÓRIO GERENCIAL DE CHAMADOS", pageWidth / 2, 11, { align: "center" });
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.setTextColor(203, 213, 225); // Slate 300
-  doc.text(options.subtitle || "Acompanhamento de Incidentes, Requisições e SLAs", pageWidth / 2, 16, { align: "center" });
-
-  // Metadados no topo direito
-  doc.setFontSize(7.5);
-  doc.setTextColor(241, 245, 249);
-  const nowStr = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
-  doc.text(`Emissão: ${nowStr}`, pageWidth - 14, 9, { align: "right" });
-  doc.text(`Operador: ${options.authorName || "Administrador"}`, pageWidth - 14, 13.5, { align: "right" });
-  doc.text(`Total: ${tickets.length} chamados`, pageWidth - 14, 18, { align: "right" });
-
-  // 2. Cartões de Resumo / KPIs (Cards no topo)
-  const totalTickets = tickets.length;
-  const newOrTriage = tickets.filter(t => t.status === "NEW" || t.status === "TRIAGE").length;
-  const inProgress = tickets.filter(t => t.status === "IN_PROGRESS" || t.status === "ASSIGNED" || t.status === "WAITING_USER").length;
-  const resolvedClosed = tickets.filter(t => t.status === "RESOLVED" || t.status === "CLOSED").length;
-  const criticalHigh = tickets.filter(t => t.priority === "CRITICAL" || t.priority === "HIGH").length;
-
-  const cardY = 30;
-  const cardHeight = 15;
-  const cardWidth = (pageWidth - 28 - (4 * 4)) / 5;
-
-  const kpis = [
-    { label: "TOTAL DE CHAMADOS", value: totalTickets, color: [15, 23, 42] },
-    { label: "NOVOS / TRIAGEM", value: newOrTriage, color: [2, 132, 199] },
-    { label: "EM ANDAMENTO", value: inProgress, color: [217, 119, 6] },
-    { label: "RESOLVIDOS / FECHADOS", value: resolvedClosed, color: [16, 185, 129] },
-    { label: "CRÍTICOS / ALTA", value: criticalHigh, color: [225, 29, 72] },
-  ];
-
-  kpis.forEach((kpi, idx) => {
-    const x = 14 + idx * (cardWidth + 4);
-    // Fundo do card
-    doc.setFillColor(248, 250, 252); // Slate 50
-    doc.roundedRect(x, cardY, cardWidth, cardHeight, 2, 2, "F");
-
-    // Borda superior colorida
-    doc.setFillColor(kpi.color[0], kpi.color[1], kpi.color[2]);
-    doc.roundedRect(x, cardY, cardWidth, 1.8, 0.8, 0.8, "F");
-
-    // Rótulo
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(6.5);
-    doc.setTextColor(100, 116, 139); // Slate 500
-    doc.text(kpi.label, x + cardWidth / 2, cardY + 6.5, { align: "center" });
-
-    // Valor
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.setTextColor(kpi.color[0], kpi.color[1], kpi.color[2]);
-    doc.text(String(kpi.value), x + cardWidth / 2, cardY + 12.5, { align: "center" });
+  // 1. Cabeçalho fiel ao Manual da Marca
+  let cursorY = drawBrandedPdfHeader(doc, brand, logo, {
+    title: options.title || "RELATÓRIO GERENCIAL DE CHAMADOS",
+    subtitle: options.subtitle || `${brand.tagline} • Service Desk`,
+    authorName: options.authorName || "Administrador",
+    totalLabel: `Total: ${tickets.length} chamados`,
   });
 
+  // 2. Cartões de Resumo / KPIs estilizados na paleta do manual selecionado
+  const totalTickets = tickets.length;
+  const newOrTriage = tickets.filter((t) => t.status === "NEW" || t.status === "TRIAGE").length;
+  const inProgress = tickets.filter(
+    (t) => t.status === "IN_PROGRESS" || t.status === "ASSIGNED" || t.status === "WAITING_USER"
+  ).length;
+  const resolvedClosed = tickets.filter((t) => t.status === "RESOLVED" || t.status === "CLOSED").length;
+  const criticalHigh = tickets.filter((t) => t.priority === "CRITICAL" || t.priority === "HIGH").length;
+
+  cursorY = drawBrandedKpiCards(
+    doc,
+    brand,
+    [
+      { label: "TOTAL DE CHAMADOS", value: totalTickets, color: brand.colors.secondary },
+      { label: "NOVOS / TRIAGEM", value: newOrTriage, color: brand.colors.primary },
+      { label: "EM ANDAMENTO", value: inProgress, color: brand.colors.warning },
+      { label: "RESOLVIDOS / FECHADOS", value: resolvedClosed, color: brand.colors.success },
+      { label: "CRÍTICOS / ALTA", value: criticalHigh, color: brand.colors.danger },
+    ],
+    cursorY
+  );
+
   // Linha de contexto do filtro se houver
-  let tableStartY = 50;
   if (options.filterSummary) {
     doc.setFont("helvetica", "italic");
     doc.setFontSize(7.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Filtros ativos: ${options.filterSummary}`, 14, 48.5);
-    tableStartY = 51.5;
+    doc.setTextColor(...brand.colors.textMuted);
+    doc.text(`Filtros ativos: ${options.filterSummary}`, 14, cursorY + 1);
+    cursorY += 4.5;
   }
 
   // 3. Tabela de Chamados com jspdf-autotable
@@ -404,7 +366,7 @@ export async function exportTicketsToPDF(tickets: TicketReportItem[], options: R
   (autoTable as any)(doc, {
     head: [tableHeaders],
     body: tableBody,
-    startY: tableStartY,
+    startY: cursorY,
     margin: { left: 14, right: 14, bottom: 16 },
     theme: "striped",
     styles: {
@@ -412,79 +374,69 @@ export async function exportTicketsToPDF(tickets: TicketReportItem[], options: R
       fontSize: 7.2,
       cellPadding: 2.2,
       overflow: "linebreak",
-      textColor: [30, 41, 59], // Slate 800
-      lineColor: [226, 232, 240], // Slate 200
+      textColor: brand.colors.textDark,
+      lineColor: brand.colors.divider,
       lineWidth: 0.1,
     },
     headStyles: {
-      fillColor: [2, 132, 199], // Sky 600
-      textColor: [255, 255, 255],
+      fillColor: brand.colors.tableHeadBg,
+      textColor: brand.colors.tableHeadText,
       fontStyle: "bold",
       fontSize: 7.5,
       halign: "left",
       valign: "middle",
     },
     alternateRowStyles: {
-      fillColor: [248, 250, 252], // Slate 50
+      fillColor: brand.colors.tableAltRow,
     },
     columnStyles: {
-      0: { cellWidth: 22, fontStyle: "bold", halign: "center" }, // Código
-      1: { cellWidth: "auto" }, // Título
-      2: { cellWidth: 36 }, // Solicitante
-      3: { cellWidth: 36 }, // Responsável
-      4: { cellWidth: 25, fontStyle: "bold", halign: "center" }, // Status
-      5: { cellWidth: 24, halign: "center", fontSize: 6.5 }, // Abertura
-      6: { cellWidth: 24, halign: "center", fontSize: 6.5 }, // Encerramento
-      7: { cellWidth: 26, halign: "center", fontStyle: "bold", fontSize: 6.8 }, // Tempo Atendimento
+      0: { cellWidth: 22, fontStyle: "bold", halign: "center" },
+      1: { cellWidth: "auto" },
+      2: { cellWidth: 36 },
+      3: { cellWidth: 36 },
+      4: { cellWidth: 25, fontStyle: "bold", halign: "center" },
+      5: { cellWidth: 24, halign: "center", fontSize: 6.5 },
+      6: { cellWidth: 24, halign: "center", fontSize: 6.5 },
+      7: { cellWidth: 26, halign: "center", fontStyle: "bold", fontSize: 6.8 },
     },
     didParseCell: function (data: any) {
-      // Cores para a coluna de Status
       if (data.section === "body" && data.column.index === 4) {
         const val = data.cell.raw;
         if (val === "Resolvido" || val === "Fechado") {
-          data.cell.styles.textColor = [16, 185, 129]; // Emerald 600
+          data.cell.styles.textColor = brand.colors.success;
         } else if (val === "Em Atendimento") {
-          data.cell.styles.textColor = [217, 119, 6]; // Amber 600
+          data.cell.styles.textColor = brand.colors.warning;
         } else if (val === "Novo" || val === "Em Triagem") {
-          data.cell.styles.textColor = [2, 132, 199]; // Sky 600
+          data.cell.styles.textColor = brand.colors.primary;
         }
       }
-      // Destaque para Tempo de Atendimento
       if (data.section === "body" && data.column.index === 7) {
         const val = data.cell.raw;
         if (val === "Em andamento") {
-          data.cell.styles.textColor = [217, 119, 6]; // Amber 600
+          data.cell.styles.textColor = brand.colors.warning;
         } else {
-          data.cell.styles.textColor = [16, 185, 129]; // Emerald 600
+          data.cell.styles.textColor = brand.colors.success;
         }
       }
     },
-    didDrawPage: function (data: any) {
-      // 4. Rodapé Profissional com Paginação
-      const str = `Página ${data.pageNumber} de ${data.pageCount || doc.getNumberOfPages()}`;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(7);
-      doc.setTextColor(148, 163, 184); // Slate 400
-
-      // Linha divisória fina
-      doc.setDrawColor(226, 232, 240);
-      doc.setLineWidth(0.3);
-      doc.line(14, pageHeight - 11, pageWidth - 14, pageHeight - 11);
-
-      doc.text("SYNGETI • Sistema Integrado de Gestão de TI — Relatório Oficial Confidencial", 14, pageHeight - 6);
-      doc.text(str, pageWidth - 14, pageHeight - 6, { align: "right" });
-    },
   });
 
+  // 4. Rodapé oficial com paginação e assinatura do manual escolhido
+  drawBrandedPdfFooters(doc, brand);
+
   const today = new Date().toISOString().split("T")[0];
-  doc.save(`relatorio_chamados_${today}.pdf`);
+  doc.save(`${brand.filePrefix}_relatorio_chamados_${today}.pdf`);
 }
 
 /**
  * Exporta para CSV com BOM UTF-8 e formatação compatível com Excel em Português
  */
-export function exportTicketsToCSV(tickets: TicketReportItem[]) {
+export function exportTicketsToCSV(
+  tickets: TicketReportItem[],
+  options: { brandId?: ReportBrandId } = {}
+) {
   if (tickets.length === 0) return;
+  const brand = resolveReportBrand(options.brandId);
 
   const headers = [
     "Código",
@@ -536,7 +488,7 @@ export function exportTicketsToCSV(tickets: TicketReportItem[]) {
   const encodedUri = encodeURI(csvContent);
   const link = document.createElement("a");
   link.setAttribute("href", encodedUri);
-  link.setAttribute("download", `chamados_${new Date().toISOString().split("T")[0]}.csv`);
+  link.setAttribute("download", `${brand.filePrefix}_chamados_${new Date().toISOString().split("T")[0]}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

@@ -5,7 +5,8 @@ import { NextResponse } from "next/server";
 import { areStringsEquivalent } from "@/lib/normalize";
 import { resolveCurrentUser } from "@/lib/currentUser";
 import { canRead, canWrite, isAdminRole } from "@/lib/permissions";
-import { validateUniqueAssetIdentifiers } from "@/lib/assetValidation";
+import { validateUniqueAssetIdentifiers, validateAssetTechnicalFields } from "@/lib/assetValidation";
+import { memoryGbToMb } from "@/lib/assetMemory";
 
 // Cache em memória de ativos para aceleração de telas e comboboxes
 let cachedAssets: { data: any; expiresAt: number } | null = null;
@@ -141,6 +142,22 @@ export async function POST(req: Request) {
           { status: 409 }
         );
       }
+
+      const techValidation = validateAssetTechnicalFields({
+        ip_address: body.ip_address,
+        mac_address: body.mac_address,
+        storage_gb: body.storage_gb,
+        memory_gb: body.memory_gb,
+        purchase_date: body.purchase_date,
+        warranty_end: body.warranty_end,
+      });
+
+      if (!techValidation.valid) {
+        return NextResponse.json(
+          { error: techValidation.error, field: techValidation.field },
+          { status: 400 }
+        );
+      }
     } else {
       // Fluxo legado não-estrito (criação rápida inline via SmartSelect)
       if (body.asset_tag && body.asset_tag.trim()) {
@@ -170,6 +187,70 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Empresa/unidade obrigatória." }, { status: 400 });
     }
 
+    const validLocationId = body.location_id ? String(body.location_id).trim() : "";
+    if (validLocationId) {
+      const loc = await prisma.location.findUnique({
+        where: { id: validLocationId },
+        select: { id: true, company_id: true },
+      });
+      if (!loc || loc.company_id !== targetCompanyId) {
+        return NextResponse.json(
+          { error: "A localização física selecionada não pertence à empresa do equipamento.", field: "location_id" },
+          { status: 400 }
+        );
+      }
+    }
+
+    const validDepartmentId = body.department_id ? String(body.department_id).trim() : "";
+    if (validDepartmentId) {
+      const dept = await prisma.department.findUnique({
+        where: { id: validDepartmentId },
+        select: { id: true, company_id: true },
+      });
+      if (!dept || dept.company_id !== targetCompanyId) {
+        return NextResponse.json(
+          { error: "O departamento selecionado não pertence à empresa do equipamento.", field: "department_id" },
+          { status: 400 }
+        );
+      }
+    }
+
+    let resolvedUserId: string | null = null;
+    let resolvedResponsibleName: string | null = null;
+    let resolvedResponsibleType: string | null = null;
+
+    const rawUserId = body.user_id ? String(body.user_id).trim() : "";
+    const rawResponsibleName = body.responsible_name ? String(body.responsible_name).trim() : "";
+
+    if (rawUserId) {
+      const linkedUser = await prisma.user.findUnique({
+        where: { id: rawUserId },
+        select: { id: true },
+      });
+      if (!linkedUser) {
+        return NextResponse.json(
+          { error: "Usuário responsável selecionado não foi encontrado.", field: "user_id" },
+          { status: 400 }
+        );
+      }
+      resolvedUserId = linkedUser.id;
+      resolvedResponsibleType = "USER";
+    } else if (rawResponsibleName) {
+      resolvedResponsibleName = rawResponsibleName;
+      resolvedResponsibleType = "MANUAL";
+    }
+
+    let resolvedMemoryMb: number | null = null;
+    if (body.memory_gb !== undefined) {
+      const ramParsed = memoryGbToMb(body.memory_gb);
+      if (!ramParsed.valid) {
+        return NextResponse.json({ error: ramParsed.error, field: "memory_gb" }, { status: 400 });
+      }
+      resolvedMemoryMb = ramParsed.memoryMb;
+    } else if (body.memory_mb) {
+      resolvedMemoryMb = parseInt(body.memory_mb, 10) || null;
+    }
+
     const assetType = body.type || "OTHER";
     const hasComputerSpecs = Boolean(
       body.hostname ||
@@ -178,6 +259,7 @@ export async function POST(req: Request) {
         body.os_name ||
         body.os_version ||
         body.processor ||
+        body.memory_gb ||
         body.memory_mb ||
         body.storage_gb ||
         body.device_type ||
@@ -225,9 +307,11 @@ export async function POST(req: Request) {
             purchase_value: body.purchase_value ? parseFloat(body.purchase_value) : null,
             notes: body.notes?.trim() || null,
             company_id: targetCompanyId,
-            location_id: body.location_id || null,
-            department_id: body.department_id || null,
-            user_id: body.user_id || null,
+            location_id: validLocationId || null,
+            department_id: validDepartmentId || null,
+            user_id: resolvedUserId,
+            responsible_name: resolvedResponsibleName,
+            responsible_type: resolvedResponsibleType,
             cloned_from_id: sourceAsset?.id || null,
             cloned_from_code: sourceAsset ? sourceAsset.asset_tag || sourceAsset.internal_id : null,
             cloned_by_id: sourceAsset ? user.id : null,
@@ -244,7 +328,7 @@ export async function POST(req: Request) {
                 os_name: body.os_name?.trim() || null,
                 os_version: body.os_version?.trim() || null,
                 processor: body.processor?.trim() || null,
-                memory_mb: body.memory_mb ? parseInt(body.memory_mb, 10) : null,
+                memory_mb: resolvedMemoryMb,
                 storage_gb: body.storage_gb ? parseInt(body.storage_gb, 10) : null,
                 device_type: body.device_type?.trim() || "DESKTOP",
                 domain_workgroup: body.domain_workgroup?.trim() || "WORKGROUP",

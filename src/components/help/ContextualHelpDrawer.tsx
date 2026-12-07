@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useContextualHelp } from "./ContextualHelpContext";
+import ReportBrandSelector from "@/components/ReportBrandSelector";
+import { ReportBrandId, getStoredReportBrandId } from "@/lib/reportBrands";
 
 export function ContextualHelpModal() {
   const { 
@@ -30,6 +32,13 @@ export function ContextualHelpModal() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [searchInput, setSearchInput] = useState<string>("");
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [brandId, setBrandId] = useState<ReportBrandId>("syngeti");
+
+  useEffect(() => {
+    if (isOpen) {
+      setBrandId(getStoredReportBrandId());
+    }
+  }, [isOpen]);
 
   const modalRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -88,8 +97,14 @@ export function ContextualHelpModal() {
 
   // URL Dinâmica do PDF com Parâmetros Oficiais de Abertura (RFC 3778 / ISO 32000)
   // Garante Fit Page, remoção de barras redundantes e recolhimento de miniaturas
-  const iframeSrc = useMemo(() => {
+  const brandedPdfUrl = useMemo(() => {
     if (!manual?.pdfUrl) return "";
+    const sep = manual.pdfUrl.includes("?") ? "&" : "?";
+    return `${manual.pdfUrl}${sep}brand=${brandId}`;
+  }, [manual?.pdfUrl, brandId]);
+
+  const iframeSrc = useMemo(() => {
+    if (!brandedPdfUrl) return "";
 
     const params: string[] = [];
 
@@ -121,8 +136,8 @@ export function ContextualHelpModal() {
       params.push(`search=${encodeURIComponent(searchQuery.trim())}`);
     }
 
-    return `${manual.pdfUrl}#${params.join("&")}`;
-  }, [manual?.pdfUrl, currentPage, scaleMode, zoomLevel, showThumbnails, searchQuery]);
+    return `${brandedPdfUrl}#${params.join("&")}`;
+  }, [brandedPdfUrl, currentPage, scaleMode, zoomLevel, showThumbnails, searchQuery]);
 
   // Ações de Zoom
   const handleZoomIn = () => {
@@ -349,11 +364,18 @@ export function ContextualHelpModal() {
               </button>
             )}
 
-            {/* Botão Baixar PDF */}
+            {/* Seletor de Manual da Marca do PDF */}
             {manual?.pdfUrl && (
+              <div className="hidden lg:flex items-center mr-1">
+                <ReportBrandSelector compact value={brandId} onChange={setBrandId} />
+              </div>
+            )}
+
+            {/* Botão Baixar PDF */}
+            {brandedPdfUrl && (
               <a
-                href={manual.pdfUrl}
-                download={manual.fileName || `${manual.title}.pdf`}
+                href={brandedPdfUrl}
+                download={`${brandId}_${manual?.fileName || `${manual?.title || "manual"}.pdf`}`}
                 className="p-1.5 sm:p-2 rounded-xl border border-border bg-background hover:bg-surface text-muted-foreground hover:text-foreground transition-colors shadow-xs"
                 title="Baixar Manual Oficial em PDF"
                 aria-label="Download PDF"

@@ -13,6 +13,7 @@ import { AccountFormModal } from "./AccountFormModal";
 import { EmailFormModal } from "./EmailFormModal";
 import { AssignUserModal } from "./AssignUserModal";
 import { ComputerFormModal } from "./ComputerFormModal";
+import { formatMemoryFromMb } from "@/lib/assetMemory";
 
 interface PCDetailsDrawerProps {
   computerId: string | null;
@@ -353,7 +354,7 @@ export function PCDetailsDrawer({
                           <div>
                             <span className="text-muted-foreground block text-[11px]">Memória RAM:</span>
                             <span className="font-semibold text-foreground font-mono">
-                              {computer?.memory_mb ? `${computer.memory_mb / 1024} GB` : "N/A"}
+                              {formatMemoryFromMb(computer?.memory_mb)}
                             </span>
                           </div>
                           <div>

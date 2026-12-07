@@ -166,10 +166,12 @@ model Asset {
   notes          String?
 
   // Relacionamentos Organizacionais
-  user_id       String?
-  department_id String?
-  location_id   String?
-  company_id    String
+  user_id          String?
+  responsible_name String? // Nome manual/externo quando não há conta de usuário vinculada (user_id = null)
+  responsible_type String? // "USER" | "MANUAL"
+  department_id    String?
+  location_id      String?
+  company_id       String
 
   user       User?       @relation(fields: [user_id], references: [id], onDelete: SetNull)
   department Department? @relation(fields: [department_id], references: [id], onDelete: SetNull)
@@ -1296,4 +1298,18 @@ model SupplierPriceHistory {
   @@index([product_supplier_id])
   @@index([recorded_at])
   @@map("supplier_price_history")
+}
+
+model AssetOption {
+  id         String   @id @default(cuid())
+  category   String   // "DEVICE_TYPE" | "OPERATING_SYSTEM"
+  value      String
+  label      String
+  company_id String?
+  created_by String?
+  created_at DateTime @default(now())
+
+  @@index([category])
+  @@index([company_id])
+  @@map("asset_options")
 }

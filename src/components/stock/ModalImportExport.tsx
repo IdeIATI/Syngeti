@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { X, Download, Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, RefreshCw, Info } from "lucide-react";
+import { useState, useEffect } from "react";
+import { X, Download, Upload, FileSpreadsheet, FileText, CheckCircle2, AlertTriangle, RefreshCw, Info } from "lucide-react";
+import ReportBrandSelector from "@/components/ReportBrandSelector";
+import { ReportBrandId, getStoredReportBrandId, resolveReportBrand } from "@/lib/reportBrands";
+import { buildBrandedExcelWorkbook, exportTabularReportToPDF } from "@/lib/reportPdfEngine";
 
 interface ModalImportExportProps {
   isOpen: boolean;
@@ -19,16 +22,109 @@ export default function ModalImportExport({
   categories,
 }: ModalImportExportProps) {
   const [activeTab, setActiveTab] = useState<"EXPORT" | "IMPORT">("EXPORT");
+  const [brandId, setBrandId] = useState<ReportBrandId>("syngeti");
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [fileContent, setFileContent] = useState<string>("");
   const [parsedRows, setParsedRows] = useState<any[]>([]);
   const [parsingError, setParsingError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResults, setImportResults] = useState<{ success: number; failed: number; errors: string[] } | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      setBrandId(getStoredReportBrandId());
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
-  // 1. EXPORTAÇÃO CSV FORMATADO COM UTF-8 BOM
+  const buildProductExportRows = () =>
+    products.map((p) => {
+      const unitVal = p.avg_cost > 0 ? p.avg_cost : p.last_cost > 0 ? p.last_cost : 0;
+      const totalVal = (p.current_stock || 0) * unitVal;
+      return {
+        SKU: p.sku,
+        Nome: p.name,
+        Categoria: p.category?.name || "",
+        Tipo: p.type,
+        Unidade: p.unit,
+        Marca: p.brand || "",
+        Modelo: p.model || "",
+        "Part Number": p.part_number || "",
+        Compatibilidade: p.compatibility || "",
+        Localizacao: p.location || "",
+        "Saldo Atual": p.current_stock ?? 0,
+        "Estoque Minimo": p.min_stock ?? 0,
+        "Ponto Reposicao": p.reorder_point ?? 0,
+        "Ultimo Custo (R$)": Number((p.last_cost || 0).toFixed(2)),
+        "Custo Medio (R$)": Number((p.avg_cost || 0).toFixed(2)),
+        "Valor Total (R$)": Number(totalVal.toFixed(2)),
+        Status: p.status === "ACTIVE" ? "Ativo" : "Inativo",
+      };
+    });
+
+  // 1. EXPORTAÇÃO PDF OFICIAL SEGUNDO O MANUAL DA MARCA
+  const handleExportPDF = async () => {
+    if (!products.length) return;
+    setExportingPdf(true);
+    try {
+      const totalItems = products.length;
+      const critical = products.filter((p) => (p.current_stock || 0) <= (p.min_stock || 0)).length;
+      const totalValue = products.reduce((sum, p) => {
+        const unit = p.avg_cost > 0 ? p.avg_cost : p.last_cost || 0;
+        return sum + (p.current_stock || 0) * unit;
+      }, 0);
+
+      await exportTabularReportToPDF({
+        brandId,
+        title: "RELATÓRIO DE PEÇAS & ESTOQUE DE TI",
+        subtitle: "Inventário de Suprimentos, Saldos e Valoração Financeira",
+        headers: ["SKU", "PRODUTO / PEÇA", "CATEGORIA", "LOCAL", "SALDO", "MÍNIMO", "CUSTO MÉDIO", "TOTAL (R$)", "STATUS"],
+        rows: products.map((p) => {
+          const unitVal = p.avg_cost > 0 ? p.avg_cost : p.last_cost || 0;
+          const rowTotal = (p.current_stock || 0) * unitVal;
+          return [
+            p.sku || "-",
+            p.name,
+            p.category?.name || "-",
+            p.location || "-",
+            `${p.current_stock ?? 0} ${p.unit || "UN"}`,
+            String(p.min_stock ?? 0),
+            `R$ ${unitVal.toFixed(2)}`,
+            `R$ ${rowTotal.toFixed(2)}`,
+            p.status === "ACTIVE" ? "Ativo" : "Inativo",
+          ];
+        }),
+        kpis: [
+          { label: "ITENS CADASTRADOS", value: totalItems },
+          { label: "ESTOQUE CRÍTICO", value: critical },
+          {
+            label: "VALOR EM ESTOQUE",
+            value: totalValue.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
+          },
+        ],
+        fileNameSuffix: "estoque_pecas_ti",
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  // 2. EXPORTAÇÃO EXCEL (.xlsx) COM RESUMO INSTITUCIONAL DA MARCA
+  const handleExportExcel = async () => {
+    if (!products.length) return;
+    await buildBrandedExcelWorkbook({
+      brandId,
+      reportTitle: "Relatório de Peças & Estoque de TI",
+      sheetName: "Estoque_TI",
+      rows: buildProductExportRows(),
+      fileNameSuffix: "estoque_pecas_ti",
+    });
+  };
+
+  // 3. EXPORTAÇÃO CSV FORMATADO COM UTF-8 BOM
   const handleExportCSV = () => {
+    const brand = resolveReportBrand(brandId);
     const headers = [
       "SKU",
       "Nome",
@@ -84,7 +180,7 @@ export default function ModalImportExport({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `syngeti_estoque_pecas_ti_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute("download", `${brand.filePrefix}_estoque_pecas_ti_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -316,14 +412,39 @@ export default function ModalImportExport({
                 </div>
               </div>
 
-              <div className="flex justify-end pt-2">
+              <ReportBrandSelector
+                value={brandId}
+                onChange={setBrandId}
+                label="Manual da Marca para Exportação"
+              />
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
+                  disabled={exportingPdf || products.length === 0}
+                  onClick={handleExportPDF}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-danger/10 text-danger border border-danger/30 text-xs font-bold rounded-xl hover:bg-danger/20 transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4" />
+                  {exportingPdf ? "Gerando PDF..." : "Baixar PDF Oficial"}
+                </button>
+                <button
+                  type="button"
+                  disabled={products.length === 0}
+                  onClick={handleExportExcel}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-success/10 text-success border border-success/30 text-xs font-bold rounded-xl hover:bg-success/20 transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  Baixar Excel (.xlsx)
+                </button>
+                <button
+                  type="button"
+                  disabled={products.length === 0}
                   onClick={handleExportCSV}
-                  className="flex items-center gap-2 px-6 py-2.5 bg-primary text-primary-foreground text-xs sm:text-sm font-bold rounded-xl hover:bg-primary/90 shadow-md shadow-primary/20 transition-all cursor-pointer"
+                  className="flex items-center gap-2 px-5 py-2.5 bg-primary text-primary-foreground text-xs font-bold rounded-xl hover:bg-primary/90 shadow-md shadow-primary/20 transition-all disabled:opacity-50 cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  Baixar Planilha CSV Agora
+                  Baixar CSV (pt-BR)
                 </button>
               </div>
             </div>
