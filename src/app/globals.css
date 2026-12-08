@@ -263,67 +263,68 @@
   }
 
   /* =========================================================
-     4. TEMA D'LAMB (Manual de Identidade D'Lamb Sport)
-        Vermelho D'Lamb: #821F1B
-        Cinza D'Lamb: #7A7774
+     4. TEMA D'LAMB (Manual de Identidade D'Lamb Sport — Fundo Cinza Escuro)
+        Vermelho D'Lamb: #821F1B (PANTONE 7622 C)
+        Cinza D'Lamb: #7A7774 (PANTONE 424 C)
      ========================================================= */
   html[data-theme="dlamb"] {
-    color-scheme: light;
+    color-scheme: dark;
 
     --dlamb-red: #821F1B;
     --dlamb-gray: #7A7774;
 
-    --bg-app: #F4F5F6;
-    --bg-sidebar: #ECEEF0;
-    --bg-header: #FFFFFF;
+    --bg-app: #181716;
+    --bg-sidebar: #1F1E1D;
+    --bg-header: #1F1E1D;
 
-    --surface-1: #FFFFFF;
-    --surface-2: #F1F2F4;
-    --surface-3: #E4E5E7;
+    --surface-1: #252322;
+    --surface-2: #2F2D2B;
+    --surface-3: #383533;
 
-    --border: #D1D3D5;
-    --border-subtle: #D1D3D5;
-    --border-strong: #B6B8BC;
+    --border: rgba(122, 119, 116, 0.36);
+    --border-subtle: rgba(122, 119, 116, 0.32);
+    --border-strong: rgba(122, 119, 116, 0.62);
 
-    --text-primary: #16171B;
-    --text-secondary: #55575C;
-    --text-muted: #7A7774;
+    --text-primary: #F5F3F1;
+    --text-secondary: #C7C3BF;
+    --text-muted: #9E9A96;
 
     --primary: #821F1B;
-    --primary-strong: #6F1715;
-    --primary-hover: #971F1B;
+    --primary-strong: #6A1815;
+    --primary-hover: #9B2722;
     --primary-foreground: #FFFFFF;
-    --primary-soft: rgba(130, 31, 27, 0.10);
-    --link: #821F1B;
+    --primary-soft: rgba(130, 31, 27, 0.26);
+    --primary-text-on-dark: #F0857F;
+    --link: #F0857F;
 
     --secondary: #7A7774;
     --secondary-foreground: #FFFFFF;
 
-    --accent: #F1F2F4;
-    --accent-foreground: #821F1B;
+    --accent: #2F2D2B;
+    --accent-foreground: #F0857F;
 
-    --input: #FFFFFF;
-    --focus-ring: #821F1B;
-    --shadow-card: 0 1px 3px rgba(22, 23, 27, 0.06), 0 1px 2px rgba(22, 23, 27, 0.04);
-    --shadow-modal: 0 20px 45px rgba(22, 23, 27, 0.18);
-    --glow-subtle: 0 0 10px rgba(130, 31, 27, 0.14);
+    --input: #1B1A19;
+    --focus-ring: #C9453F;
+    --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28);
+    --shadow-modal: 0 22px 54px rgba(10, 9, 9, 0.78);
+    --glow-subtle: 0 0 14px rgba(130, 31, 27, 0.26);
 
-    /* Identidade independente SyngeTI: nunca fica vermelha no tema D'Lamb */
-    --brand-wordmark: #0A1C2E;
+    /* Identidade independente SyngeTI (versão negativa para fundo cinza escuro) */
+    --brand-wordmark: #F5F3F1;
     --brand-ti: #05ABC4;
-    --brand-subtitle: #55575C;
+    --brand-subtitle: #C7C3BF;
 
-    /* Cores semânticas separadas do vermelho D'Lamb */
-    --success: #15803D;
-    --warning: #B45309;
-    --danger: #DC2626;
-    --severity-high: #C2410C;
-    --info: #1392CE;
+    /* Cores semânticas em alto contraste para fundo cinza escuro */
+    --success: #34D399;
+    --warning: #F59E0B;
+    --danger: #F87171;
+    --severity-high: #FB923C;
+    --info: #38BDF8;
 
     --kpi-1: #821F1B;
-    --kpi-2: #821F1B;
-    --kpi-3: #821F1B;
-    --kpi-4: #821F1B;
+    --kpi-2: #7A7774;
+    --kpi-3: #34D399;
+    --kpi-4: #9B2722;
     --kpi-fg: #FFFFFF;
   }
 
@@ -456,6 +457,19 @@
   .bg-primary.text-white {
     color: var(--primary-foreground);
   }
+}
+
+/* Contraste WCAG AA para texto e links da marca D'Lamb sobre fundo cinza escuro (fora de @layer para vencer @layer utilities do Tailwind v4) */
+html[data-theme="dlamb"] .text-primary:not(.bg-primary) {
+  color: var(--primary-text-on-dark);
+}
+
+html[data-theme="dlamb"] .hover\:text-primary:hover {
+  color: #F6A5A0;
+}
+
+html[data-theme="dlamb"] .bg-primary.text-primary-foreground {
+  color: #FFFFFF;
 }
 
 /* Impede flash da Sidebar/Topbar do ERP ao abrir o Connect Chat PWA instalado */

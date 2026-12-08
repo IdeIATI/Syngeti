@@ -6,7 +6,7 @@ import { THEMES, THEME_LIST, normalizeTheme, type ThemeDefinition, type ThemeId 
 export const THEME_STORAGE_KEY = "syngeti-theme";
 export const LEGACY_THEME_STORAGE_KEY = "theme";
 
-export const THEME_INIT_SCRIPT = `(function(){try{var k='${THEME_STORAGE_KEY}';var s=localStorage.getItem(k)||localStorage.getItem('${LEGACY_THEME_STORAGE_KEY}');var t=s==='light'?'system':(s==='dark'||s==='tokyo-night'||s==='system'||s==='dlamb'?s:null);if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'system';}var d=t==='dark'||t==='tokyo-night';var r=document.documentElement;r.setAttribute('data-theme',t);r.style.colorScheme=d?'dark':'light';}catch(e){}})();`;
+export const THEME_INIT_SCRIPT = `(function(){try{var k='${THEME_STORAGE_KEY}';var s=localStorage.getItem(k)||localStorage.getItem('${LEGACY_THEME_STORAGE_KEY}');var t=s==='light'?'system':(s==='dark'||s==='tokyo-night'||s==='system'||s==='dlamb'?s:null);if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'system';}var d=t==='dark'||t==='tokyo-night'||t==='dlamb';var r=document.documentElement;r.setAttribute('data-theme',t);r.style.colorScheme=d?'dark':'light';}catch(e){}})();`;
 
 interface ThemeContextValue {
   theme: ThemeId;

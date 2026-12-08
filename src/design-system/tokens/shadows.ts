@@ -15,8 +15,8 @@ export const SHADOW_TOKENS = {
     glowSubtle: "0 0 10px rgba(19, 146, 206, 0.14)",
   },
   dlamb: {
-    card: "0 1px 3px rgba(22, 23, 27, 0.06), 0 1px 2px rgba(22, 23, 27, 0.04)",
-    modal: "0 20px 45px rgba(22, 23, 27, 0.18)",
-    glowSubtle: "0 0 10px rgba(130, 31, 27, 0.14)",
+    card: "0 2px 6px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28)",
+    modal: "0 22px 54px rgba(10, 9, 9, 0.78)",
+    glowSubtle: "0 0 14px rgba(130, 31, 27, 0.26)",
   },
 } as const;
